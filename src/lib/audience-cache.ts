@@ -14,20 +14,23 @@ const cache = new Map<string, Entry>();
 const inflight = new Map<string, Promise<unknown>>();
 const lastRefresh = new Map<Source, number>();
 
-export function cached<T>(source: Source, period: Period, load: () => Promise<T>): Promise<T> {
+export type Cached<T> = { value: T; at: number; stale: boolean };
+
+export function cached<T>(source: Source, period: Period, load: () => Promise<T>): Promise<Cached<T>> {
   const key = `${source}:${period}`;
   const e = cache.get(key);
   const now = Date.now();
-  if (e && "value" in e && !e.stale && now - e.at < TTL) return Promise.resolve(e.value as T);
+  const old = (): Cached<T> => ({ value: e!.value as T, at: e!.at, stale: true });
+  if (e && "value" in e && !e.stale && now - e.at < TTL) return Promise.resolve({ value: e.value as T, at: e.at, stale: false });
   if (e?.failedAt !== undefined && now - e.failedAt < FAIL_TTL) {
-    return "value" in e ? Promise.resolve(e.value as T) : Promise.reject(e.error);
+    return "value" in e ? Promise.resolve(old()) : Promise.reject(e.error);
   }
   const running = inflight.get(key);
-  if (running) return running as Promise<T>;
+  if (running) return running as Promise<Cached<T>>;
   const p = load()
-    .then((value) => { cache.set(key, { at: Date.now(), value }); return value; })
+    .then((value) => { const at = Date.now(); cache.set(key, { at, value }); return { value, at, stale: false }; })
     .catch((error) => {
-      if (e && "value" in e) { cache.set(key, { ...e, failedAt: Date.now() }); return e.value as T; }
+      if (e && "value" in e) { cache.set(key, { ...e, failedAt: Date.now() }); return old(); }
       cache.set(key, { at: Date.now(), error, failedAt: Date.now() });
       throw error;
     })

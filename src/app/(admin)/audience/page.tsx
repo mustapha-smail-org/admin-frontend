@@ -13,6 +13,7 @@ export const dynamic = "force-dynamic";
 
 const nf = new Intl.NumberFormat("fr-FR");
 const dayFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short" });
+const atFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
 const ok = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : undefined);
 
 // Change vs the previous period of the same length.
@@ -27,6 +28,10 @@ function Stat({ label, value, change }: { label: string; value?: string; change?
       {value && change && <p className="mt-1 text-xs text-muted">{change}</p>}
     </div>
   );
+}
+
+function StaleNote({ c }: { c?: { at: number; stale: boolean } }) {
+  return c?.stale ? <p className="text-xs text-muted">Données du {atFmt.format(new Date(c.at))}</p> : null;
 }
 
 function List({ title, rows }: { title: string; rows?: { key: string; value: number }[] }) {
@@ -48,7 +53,8 @@ export default async function AudiencePage({ searchParams }: { searchParams: Pro
   const [gaR, gscR, endedR] = await Promise.allSettled([
     withTimeout(getGaSummary(period)), withTimeout(getGscSummary(period)), withTimeout(endedPagesWithImpressions(period)),
   ]);
-  const ga = ok(gaR), gsc = ok(gscR), ended = ok(endedR);
+  const gaC = ok(gaR), gscC = ok(gscR), ended = ok(endedR);
+  const ga = gaC?.value, gsc = gscC?.value;
 
   return (
     <section className="space-y-8">
@@ -63,7 +69,8 @@ export default async function AudiencePage({ searchParams }: { searchParams: Pro
       </div>
 
       <div className="space-y-4">
-        <h2 className="flex items-center gap-3 text-lg font-semibold">Google Analytics <RefreshButton source="ga" /></h2>
+        <h2 className="flex items-center gap-3 text-lg font-semibold">Google Analytics <RefreshButton source="ga" period={period} /></h2>
+        <StaleNote c={gaC} />
         <div className="grid gap-4 sm:grid-cols-3">
           <Stat label="Visiteurs" value={ga && nf.format(ga.users)} change={ga && delta(ga.users, ga.prev.users)} />
           <Stat label="Sessions" value={ga && nf.format(ga.sessions)} change={ga && delta(ga.sessions, ga.prev.sessions)} />
@@ -85,7 +92,8 @@ export default async function AudiencePage({ searchParams }: { searchParams: Pro
       </div>
 
       <div className="space-y-4">
-        <h2 className="flex items-center gap-3 text-lg font-semibold">Search Console <RefreshButton source="gsc" /></h2>
+        <h2 className="flex items-center gap-3 text-lg font-semibold">Search Console <RefreshButton source="gsc" period={period} /></h2>
+        <StaleNote c={gscC} />
         <p className="text-xs text-muted">Les données Search Console ont environ 2 jours de retard.</p>
         <div className="grid gap-4 sm:grid-cols-3">
           <Stat label="Clics" value={gsc && nf.format(gsc.clicks)} change={gsc && delta(gsc.clicks, gsc.prev.clicks)} />

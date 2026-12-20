@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
-import { cached, type Period } from "@/lib/audience-cache";
+import { cached, type Cached, type Period } from "@/lib/audience-cache";
 
 // Server-only GA4 service-account client.
 
@@ -88,7 +88,7 @@ export type GaSummary = GaTotals & {
 const n = (r: GaRow | undefined, i: number) => Number(r?.metricValues?.[i]?.value ?? 0);
 const dim = (r: GaRow) => r.dimensionValues?.[0]?.value ?? "";
 
-export function getGaSummary(period: Period): Promise<GaSummary> {
+export function getGaSummary(period: Period): Promise<Cached<GaSummary>> {
   return cached("ga", period, async () => {
     const cfg = buildGaConfig();
     const { token } = await googleClient(cfg).getAccessToken();

@@ -1,4 +1,4 @@
-import { cached, type Period } from "@/lib/audience-cache";
+import { cached, type Cached, type Period } from "@/lib/audience-cache";
 import { buildGaConfig, googleClient } from "@/lib/ga";
 import { getPool } from "@/lib/db";
 
@@ -17,7 +17,7 @@ export type GscSummary = {
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
-export function getGscSummary(period: Period): Promise<GscSummary> {
+export function getGscSummary(period: Period): Promise<Cached<GscSummary>> {
   return cached("gsc", period, async () => {
     const site = process.env.GSC_SITE_URL;
     if (!site) throw new Error("GSC_SITE_URL is not set");
@@ -70,7 +70,7 @@ export type EndedPage = { slug: string; title: string; end_date: Date | null; im
 
 export async function endedPagesWithImpressions(period: Period): Promise<EndedPage[]> {
   const stats = new Map<string, { clicks: number; impressions: number }>();
-  for (const p of (await getGscSummary(period)).pages) {
+  for (const p of (await getGscSummary(period)).value.pages) {
     const slug = eventSlug(p.key);
     if (slug) stats.set(slug, p);
   }

@@ -64,9 +64,12 @@ describe("audience", () => {
   it("failedRefreshKeepsPreviousData", async () => {
     vi.setSystemTime(new Date("2027-01-01T10:00:00Z")); // clear of the throttle test's shared module state
     const first = await getGscSummary(28);
+    expect(first.stale).toBe(false);
     refreshAllowed("gsc");
     fetchMock.mockResolvedValue({ ok: false, status: 500 });
-    expect(await getGscSummary(28)).toEqual(first);
+    const again = await getGscSummary(28);
+    expect(again).toEqual({ ...first, stale: true });
+    expect(again.at).toBe(first.at);
   });
 
   it("endedPagesJoinBySlug", async () => {
@@ -79,7 +82,7 @@ describe("audience", () => {
 
   it("gscFailureShowsIndisponible", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 403 });
-    vi.doMock("@/lib/ga", () => ({ buildGaConfig: () => ({ propertyId: "1", clientEmail: "a", privateKey: "k" }), googleClient: () => ({ getAccessToken: async () => ({ token: "t" }) }), getGaSummary: async () => ({ users: 5, sessions: 7, views: 9, prev: { users: 4, sessions: 7, views: 9 }, newUsers: 2, engagementSec: 65, days: [], sources: [], pages: [], devices: [] }) }));
+    vi.doMock("@/lib/ga", () => ({ buildGaConfig: () => ({ propertyId: "1", clientEmail: "a", privateKey: "k" }), googleClient: () => ({ getAccessToken: async () => ({ token: "t" }) }), getGaSummary: async () => ({ at: 0, stale: false, value: { users: 5, sessions: 7, views: 9, prev: { users: 4, sessions: 7, views: 9 }, newUsers: 2, engagementSec: 65, days: [], sources: [], pages: [], devices: [] } }) }));
     vi.doMock("next/navigation", () => ({ useRouter: () => ({}), redirect: () => { throw new Error("redirect"); } }));
     vi.doMock("@/lib/guard", () => ({ isAuthenticated: async () => true }));
     vi.doMock("@/lib/checks", () => ({ withTimeout: <T,>(p: Promise<T>) => p }));
