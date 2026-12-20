@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckResult } from "@/lib/checks";
 
-type Row = { check_key: string; status: string; last_notified_at: Date | null; muted_until: Date | null };
+type Row = { check_key: string; status: string; since?: Date; last_notified_at: Date | null; muted_until: Date | null };
 const state = new Map<string, Row>();
 let clock = new Date();
 const notify = vi.fn(async (text: string) => { void text; return true; });
@@ -15,7 +15,7 @@ vi.mock("@/lib/db", () => ({
       if (sql.includes("set_alert_state")) {
         const [key, status, , notified] = params as [string, string, string, boolean];
         const prev = state.get(key);
-        state.set(key, { check_key: key, status, muted_until: prev?.muted_until ?? null, last_notified_at: notified ? clock : prev?.last_notified_at ?? null });
+        state.set(key, { check_key: key, status, since: prev?.status === status ? prev.since : clock, muted_until: prev?.muted_until ?? null, last_notified_at: notified ? clock : prev?.last_notified_at ?? null });
         return { rows: [] };
       }
       if (sql.includes("alert_state_v")) return { rows: [...state.values()].filter((r) => !params.length || r.check_key === params[0]) };
@@ -82,6 +82,31 @@ describe("failed send", () => {
     expect(state.get("import")?.last_notified_at).not.toBeNull();
     await at(t0 + 30 * 60_000, "red");
     expect(notify).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("failed first send of an episode", () => {
+  it("failedFirstRedSendIsRetriedNextTick", async () => {
+    const t0 = Date.UTC(2026, 11, 1, 10);
+    state.set("import", { check_key: "import", status: "green", since: new Date(t0 - H), last_notified_at: new Date(t0 - 10 * 60_000), muted_until: null });
+    notify.mockResolvedValueOnce(false);
+    await at(t0, "red");
+    await at(t0 + 15 * 60_000, "red");
+    expect(notify).toHaveBeenCalledTimes(2);
+    await at(t0 + 30 * 60_000, "red");
+    expect(notify).toHaveBeenCalledTimes(2);
+  });
+
+  it("failedRecoverySendIsRetriedNextTick", async () => {
+    const t0 = Date.UTC(2026, 11, 1, 10);
+    await at(t0, "red");
+    notify.mockResolvedValueOnce(false);
+    await at(t0 + 15 * 60_000, "green");
+    await at(t0 + 30 * 60_000, "green");
+    expect(notify).toHaveBeenCalledTimes(3);
+    expect(notify.mock.calls[2][0]).toMatch(/OK/);
+    await at(t0 + 45 * 60_000, "green");
+    expect(notify).toHaveBeenCalledTimes(3);
   });
 });
 

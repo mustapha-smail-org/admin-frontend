@@ -8,7 +8,7 @@ const DAY = 24 * 3_600_000;
 const ACTOR = "checker";
 const DIGEST_KEY = "daily-digest";
 
-type State = { check_key: string; status: string; last_notified_at: Date | null; muted_until: Date | null };
+type State = { check_key: string; status: string; since: Date; last_notified_at: Date | null; muted_until: Date | null };
 
 const setState = (key: string, status: string, notified: boolean) =>
   getPool().query("select admin_api.set_alert_state($1, $2, $3, $4)", [key, status, ACTOR, notified]);
@@ -16,7 +16,7 @@ const setState = (key: string, status: string, notified: boolean) =>
 // One message on green→red and red→green, a reminder every 24 h while red, nothing while muted.
 // "unknown" is not stored: a source outage must not reset a red streak or fake a recovery.
 export async function applyAlerts(results: CheckResult[], now = new Date()): Promise<void> {
-  const { rows } = await getPool().query("select check_key, status, last_notified_at, muted_until from admin_api.alert_state_v");
+  const { rows } = await getPool().query("select check_key, status, since, last_notified_at, muted_until from admin_api.alert_state_v");
   const states = new Map((rows as State[]).map((r) => [r.check_key, r]));
   const link = `${process.env.ADMIN_ORIGIN ?? "https://admin.panamespot.fr"}/`;
   for (const r of results) {
@@ -26,7 +26,11 @@ export async function applyAlerts(results: CheckResult[], now = new Date()): Pro
       const wasRed = prev?.status === "red";
       const muted = prev?.muted_until != null && new Date(prev.muted_until) > now;
       const lastSent = prev?.last_notified_at ? new Date(prev.last_notified_at).getTime() : undefined;
-      const due = r.status === "red" ? !wasRed || lastSent === undefined || now.getTime() - lastSent >= DAY : wasRed;
+      // No message yet for this episode (last one predates the status change): a failed send is retried.
+      const unsent = lastSent !== undefined && prev != null && lastSent < new Date(prev.since).getTime();
+      const due = r.status === "red"
+        ? !wasRed || lastSent === undefined || unsent || now.getTime() - lastSent >= DAY
+        : wasRed || (prev?.status === "green" && unsent);
       const head = r.status === "red" ? "[ROUGE]" : "[OK]";
       // A failed send stays un-notified, so the next tick retries it.
       const sent = due && !muted && await notify(`${head} ${r.label} : ${r.value}${r.detail ? ` (${r.detail})` : ""}\n${link}`);
