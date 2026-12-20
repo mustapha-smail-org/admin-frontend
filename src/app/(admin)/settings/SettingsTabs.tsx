@@ -10,9 +10,9 @@ const TABS = ["Configuration", "Alertes", "Journal", "Session"] as const;
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
 const when = (d: string | null) => (d ? dateFmt.format(new Date(d)) : "—");
 
-async function post(url: string, body?: unknown): Promise<{ actor?: string; until?: string | null } | undefined> {
+async function post(url: string, body?: unknown): Promise<{ actor?: string; until?: string | null; ok?: boolean } | undefined> {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) }).catch(() => undefined);
-  return res?.ok ? ((await res.json().catch(() => ({}))) as { actor?: string; until?: string | null }) : undefined;
+  return res?.ok ? ((await res.json().catch(() => ({}))) as { actor?: string; until?: string | null; ok?: boolean }) : undefined;
 }
 
 function ConfigField({ row }: { row: Ser<ConfigRow> }) {
@@ -86,7 +86,7 @@ function Alerts({ alerts }: { alerts: Ser<AlertRow>[] }) {
         ))}
         {rows.length === 0 && <li className="px-4 py-3 text-sm text-muted">Aucune alerte.</li>}
       </ul>
-      <button onClick={async () => setMsg((await post("/api/settings/test-alert")) ? "Alerte de test envoyée." : "Échec de l'envoi.")}
+      <button onClick={async () => setMsg((await post("/api/settings/test-alert"))?.ok ? "Alerte de test envoyée." : "Envoi impossible (Telegram non configuré ou en erreur).")}
         className="rounded-md bg-navy px-4 py-1.5 text-sm text-on-navy">
         Envoyer une alerte de test
       </button>
@@ -100,13 +100,14 @@ type Page = { rows: Ser<AuditRow>[]; nextCursor?: string };
 function Journal() {
   const [action, setAction] = useState("");
   const [actor, setActor] = useState("");
+  const [applied, setApplied] = useState({ action: "", actor: "" });
   const [rows, setRows] = useState<Ser<AuditRow>[]>([]);
   const [next, setNext] = useState<string>();
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const load = useRef(latestFetcher()).current;
 
-  async function fetchPage(cursor?: string) {
-    const q = new URLSearchParams({ ...(action && { action }), ...(actor && { actor }), ...(cursor && { cursor }) });
+  async function fetchPage(f: { action: string; actor: string }, cursor?: string) {
+    const q = new URLSearchParams({ ...(f.action && { action: f.action }), ...(f.actor && { actor: f.actor }), ...(cursor && { cursor }) });
     try {
       const page = await load<Page>(`/api/settings/journal?${q}`);
       if (!page) return;
@@ -119,13 +120,13 @@ function Journal() {
   }
 
   useEffect(() => {
-    void fetchPage();
+    void fetchPage(applied);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div className="space-y-4">
-      <form onSubmit={(e) => { e.preventDefault(); setState("loading"); void fetchPage(); }} className="flex flex-wrap gap-2 text-sm">
+      <form onSubmit={(e) => { e.preventDefault(); setState("loading"); const f = { action, actor }; setApplied(f); void fetchPage(f); }} className="flex flex-wrap gap-2 text-sm">
         <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="Action" maxLength={64} aria-label="Action" className="rounded-md border border-line bg-card px-2 py-1.5" />
         <input value={actor} onChange={(e) => setActor(e.target.value)} placeholder="Acteur" maxLength={64} aria-label="Acteur" className="rounded-md border border-line bg-card px-2 py-1.5" />
         <button type="submit" className="rounded-md bg-navy px-3 py-1.5 text-on-navy">Filtrer</button>
@@ -141,7 +142,7 @@ function Journal() {
           </li>
         ))}
       </ul>
-      {next && <button onClick={() => { setState("loading"); void fetchPage(next); }} className="rounded-md border border-line px-3 py-1.5 text-sm hover:border-blue">Charger la suite</button>}
+      {next && <button onClick={() => { setState("loading"); void fetchPage(applied, next); }} className="rounded-md border border-line px-3 py-1.5 text-sm hover:border-blue">Charger la suite</button>}
     </div>
   );
 }

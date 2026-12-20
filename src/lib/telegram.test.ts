@@ -25,7 +25,7 @@ describe("notify", () => {
     vi.stubEnv("TELEGRAM_CHAT_ID", "42");
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("boom https://api.telegram.org/bot123:secret-token"); }));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(notify("x")).resolves.toBeUndefined();
+    await expect(notify("x")).resolves.toBe(false);
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret-token");
   });
 });

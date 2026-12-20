@@ -7,8 +7,9 @@ const auth = vi.fn(async () => true);
 vi.mock("@/lib/guard", () => ({ isAuthenticated: () => auth() }));
 
 const { validateConfig } = await import("@/lib/settings-validate");
-const { saveConfig, listConfig } = await import("@/lib/settings-db");
+const { saveConfig, listConfig, muteAlert, listJournal } = await import("@/lib/settings-db");
 const { POST: testAlert } = await import("@/app/api/settings/test-alert/route");
+const { CHECKS } = await import("@/lib/checks");
 const { notify } = await import("@/lib/telegram");
 
 beforeEach(() => {
@@ -49,11 +50,26 @@ describe("settings", () => {
   });
 
   it("testAlertCallsNotify", async () => {
-        expect((await testAlert()).status).toBe(200);
+    expect((await testAlert()).status).toBe(200);
     expect(notify).toHaveBeenCalledTimes(1);
     expect(vi.mocked(notify).mock.calls[0][0]).toContain("test");
     auth.mockResolvedValue(false);
     expect((await testAlert()).status).toBe(401);
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejectsBadMutesAndCursorsWithoutQuery", async () => {
+    const real = CHECKS[0].key;
+    await expect(muteAlert("daily-digest", 1)).rejects.toThrow(/invalid/);
+    await expect(muteAlert("foo", 24)).rejects.toThrow(/invalid/);
+    await expect(muteAlert(real, 5)).rejects.toThrow(/invalid/);
+    await expect(listJournal(undefined, undefined, "garbage")).rejects.toThrow(/cursor/);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("acceptsMuteOfRealCheck", async () => {
+    await muteAlert(CHECKS[0].key, 24);
+    expect(query.mock.calls[0][0]).toContain("admin_api.mute_alert(");
+    expect((query.mock.calls[0][1][1] as Date).getTime()).toBeGreaterThan(Date.now());
   });
 });

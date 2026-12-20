@@ -1,6 +1,7 @@
+import { CHECKS } from "@/lib/checks";
 import { getPool } from "@/lib/db";
 import { decodeCursor, encodeCursor } from "@/lib/inbox-db";
-import { CHECK_KEY, MUTE_HOURS, validateConfig, type AlertRow, type AuditRow, type ConfigRow } from "@/lib/settings-validate";
+import { MUTE_HOURS, validateConfig, type AlertRow, type AuditRow, type ConfigRow } from "@/lib/settings-validate";
 
 export const JOURNAL_PAGE = 50;
 
@@ -32,7 +33,7 @@ export async function listAlerts(): Promise<AlertRow[]> {
 // hours null unmutes.
 export async function muteAlert(key: string, hours: number | null): Promise<Date | null> {
   const by = actor();
-  if (!CHECK_KEY.test(key) || key === "daily-digest" || (hours !== null && !MUTE_HOURS.includes(hours as never))) throw new Error("invalid input");
+  if (!CHECKS.some((c) => c.key === key) || (hours !== null && !MUTE_HOURS.includes(hours as never))) throw new Error("invalid input");
   const until = hours === null ? null : new Date(Date.now() + hours * 3_600_000);
   await getPool().query("select admin_api.mute_alert($1, $2, $3)", [key, until, by]);
   return until;

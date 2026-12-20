@@ -6,7 +6,7 @@ const ALERT_WINDOW_MS = 60 * 60_000;
 const ALERT_THRESHOLD = 20;
 
 // shortcut: in-memory, single container only; move to the DB if admin ever runs replicated.
-export function createLoginLimiter(send: (text: string) => Promise<void> = notify) {
+export function createLoginLimiter(send: (text: string) => Promise<unknown> = notify) {
   const byIp = new Map<string, number[]>();
   const all: number[] = [];
   let alertedAt = -Infinity;

@@ -1,10 +1,10 @@
 // Fire-and-forget Telegram message. Never throws; never logs the bot token.
-export async function notify(text: string): Promise<void> {
+export async function notify(text: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) {
     console.error("telegram: not configured");
-    return;
+    return false;
   }
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -14,7 +14,9 @@ export async function notify(text: string): Promise<void> {
       signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) console.error(`telegram: HTTP ${res.status}`);
+    return res.ok;
   } catch (err) {
     console.error(`telegram: send failed (${err instanceof Error ? err.name : "unknown"})`);
+    return false;
   }
 }
