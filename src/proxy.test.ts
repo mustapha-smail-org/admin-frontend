@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it } from "vitest";
-import { proxy } from "@/proxy";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { config, proxy } from "@/proxy";
 import { createSessionToken, SESSION_COOKIE } from "@/lib/session";
 import { setTestEnv } from "@/test-env";
 
@@ -40,6 +41,13 @@ describe("proxy", () => {
     expect(proxy(req("/api/anything")).status).toBe(401);
     expect(proxy(req("/inbox", { session: true })).status).toBe(200);
     expect(proxy(req("/healthz")).status).toBe(200);
+  });
+
+  it("gates the image optimizer like any page", () => {
+    const url = "/_next/image?url=%2Fx.png&w=64&q=75";
+    expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
+    expect(unstable_doesMiddlewareMatch({ config, url: "/_next/static/chunks/a.js" })).toBe(false);
+    expect(proxy(req(url)).status).toBe(307);
   });
 
   it("rejects a session from an older generation", () => {

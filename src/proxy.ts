@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
-export const config = { matcher: ["/((?!_next/static|_next/image).*)"] };
+export const config = { matcher: ["/((?!_next/static).*)"] };
 
 const PUBLIC_PATHS = new Set(["/login", "/api/login", "/healthz", "/robots.txt"]);
 const SAFE_METHODS = new Set(["GET", "HEAD"]);

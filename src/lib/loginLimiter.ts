@@ -8,8 +8,9 @@ const ALERT_THRESHOLD = 20;
 // shortcut: in-memory, single container only; move to the DB if admin ever runs replicated.
 export function createLoginLimiter(send: (text: string) => Promise<void> = notify) {
   const byIp = new Map<string, number[]>();
-  let all: number[] = [];
+  const all: number[] = [];
   let alertedAt = -Infinity;
+  let sweptAt = -Infinity;
 
   const recent = (ip: string, now: number) => (byIp.get(ip) ?? []).filter((t) => now - t < IP_WINDOW_MS);
 
@@ -18,9 +19,13 @@ export function createLoginLimiter(send: (text: string) => Promise<void> = notif
       return recent(ip, now).length >= IP_MAX_FAILURES;
     },
     recordFailure(ip: string, now = Date.now()): void {
-      if (byIp.size > 10_000) for (const k of byIp.keys()) if (!recent(k, now).length) byIp.delete(k);
+      if (now - sweptAt >= 60_000) {
+        sweptAt = now;
+        for (const k of byIp.keys()) if (!recent(k, now).length) byIp.delete(k);
+      }
       byIp.set(ip, [...recent(ip, now), now]);
-      all = [...all.filter((t) => now - t < ALERT_WINDOW_MS), now];
+      while (all.length && now - all[0] >= ALERT_WINDOW_MS) all.shift();
+      all.push(now);
       if (all.length >= ALERT_THRESHOLD && now - alertedAt >= ALERT_WINDOW_MS) {
         alertedAt = now;
         void send(`Échecs de connexion répétés : ${all.length} en 1 h sur l'admin (dernière IP ${ip})`);

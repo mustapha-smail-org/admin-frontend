@@ -38,6 +38,7 @@ export async function verifyLogin(password: string, totp: string, ip: string): P
     loginLimiter.recordFailure(ip);
     return "bad";
   }
+  if (counter <= lastTotpCounter) return "bad"; // a concurrent login used this code during the scrypt await
   lastTotpCounter = counter;
   loginLimiter.reset(ip);
   return "ok";

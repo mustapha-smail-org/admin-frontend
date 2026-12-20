@@ -31,6 +31,17 @@ describe("verifyLogin", () => {
     }
   });
 
+  it("lets only one of two concurrent logins use the same code", async () => {
+    vi.useFakeTimers({ now: Date.now() + 300_000, toFake: ["Date"] });
+    try {
+      const code = totpAt(Date.now());
+      const results = await Promise.all([verifyLogin(TEST_PASSWORD, code, "10.0.0.5"), verifyLogin(TEST_PASSWORD, code, "10.0.0.6")]);
+      expect(results.sort()).toEqual(["bad", "ok"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("alerts once after 20 failures in an hour from any IP", async () => {
     const { notify } = await import("@/lib/telegram");
     for (let i = 0; i < 25; i++) await verifyLogin("nope", "000000", `10.1.0.${i}`);
