@@ -37,12 +37,36 @@ describe("audience", () => {
     expect(fetchMock.mock.calls.length).toBe(calls * 2);
   });
 
+  it("twoConcurrentLoadsFetchOnce", async () => {
+    await Promise.all([getGscSummary(7), getGscSummary(7)]);
+    expect(fetchMock.mock.calls.length).toBe(3);
+  });
+
+  it("failureIsRetriedAfter60s", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    await expect(getGscSummary(90)).rejects.toThrow();
+    const calls = fetchMock.mock.calls.length;
+    await expect(getGscSummary(90)).rejects.toThrow();
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    vi.advanceTimersByTime(61_000);
+    await expect(getGscSummary(90)).rejects.toThrow();
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(calls);
+  });
+
   it("refreshThrottled5min", () => {
     expect(refreshAllowed("gsc")).toBe(true);
     expect(refreshAllowed("gsc")).toBe(false);
     expect(refreshAllowed("ga")).toBe(true);
     vi.advanceTimersByTime(5 * 60_000 + 1);
     expect(refreshAllowed("gsc")).toBe(true);
+  });
+
+  it("failedRefreshKeepsPreviousData", async () => {
+    vi.setSystemTime(new Date("2027-01-01T10:00:00Z")); // clear of the throttle test's shared module state
+    const first = await getGscSummary(28);
+    refreshAllowed("gsc");
+    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    expect(await getGscSummary(28)).toEqual(first);
   });
 
   it("endedPagesJoinBySlug", async () => {
@@ -55,7 +79,7 @@ describe("audience", () => {
 
   it("gscFailureShowsIndisponible", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 403 });
-    vi.doMock("@/lib/ga", () => ({ buildGaConfig: () => ({ propertyId: "1", clientEmail: "a", privateKey: "k" }), googleClient: () => ({ getAccessToken: async () => ({ token: "t" }) }), getGaSummary: async () => ({ users: 5, sessions: 7, views: 9, days: [], sources: [], pages: [] }) }));
+    vi.doMock("@/lib/ga", () => ({ buildGaConfig: () => ({ propertyId: "1", clientEmail: "a", privateKey: "k" }), googleClient: () => ({ getAccessToken: async () => ({ token: "t" }) }), getGaSummary: async () => ({ users: 5, sessions: 7, views: 9, prev: { users: 4, sessions: 7, views: 9 }, newUsers: 2, engagementSec: 65, days: [], sources: [], pages: [], devices: [] }) }));
     vi.doMock("next/navigation", () => ({ useRouter: () => ({}), redirect: () => { throw new Error("redirect"); } }));
     vi.doMock("@/lib/guard", () => ({ isAuthenticated: async () => true }));
     vi.doMock("@/lib/checks", () => ({ withTimeout: <T,>(p: Promise<T>) => p }));

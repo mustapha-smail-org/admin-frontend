@@ -74,11 +74,15 @@ export async function gaDay(day: "today" | "yesterday"): Promise<{ users: number
   };
 }
 
-export type GaSummary = {
-  users: number; sessions: number; views: number;
-  days: { date: string; users: number }[];
+export type GaTotals = { users: number; sessions: number; views: number };
+export type GaSummary = GaTotals & {
+  prev: GaTotals;
+  newUsers: number;
+  engagementSec: number; // average per active user
+  days: { date: string; users: number; views: number }[];
   sources: { key: string; sessions: number }[];
   pages: { key: string; views: number }[];
+  devices: { key: string; sessions: number }[];
 };
 
 const n = (r: GaRow | undefined, i: number) => Number(r?.metricValues?.[i]?.value ?? 0);
@@ -89,20 +93,25 @@ export function getGaSummary(period: Period): Promise<GaSummary> {
     const cfg = buildGaConfig();
     const { token } = await googleClient(cfg).getAccessToken();
     if (!token) throw new Error("GA auth returned no access token");
-    const dateRanges = [{ startDate: `${period}daysAgo`, endDate: "today" }];
+    const dateRanges = [{ startDate: `${period - 1}daysAgo`, endDate: "today" }];
     const top = (dimension: string, metric: string) => ({
       dateRanges, dimensions: [{ name: dimension }], metrics: [{ name: metric }],
       orderBys: [{ metric: { metricName: metric }, desc: true }], limit: 10,
     });
+    // One batch of 5 reports; the totals report carries the previous period as a second date range.
     const res = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${cfg.propertyId}:batchRunReports`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({
         requests: [
-          { dateRanges, metrics: [{ name: "activeUsers" }, { name: "sessions" }, { name: "screenPageViews" }] },
-          { dateRanges, dimensions: [{ name: "date" }], metrics: [{ name: "activeUsers" }], orderBys: [{ dimension: { dimensionName: "date" } }] },
+          {
+            dateRanges: [...dateRanges, { startDate: `${2 * period - 1}daysAgo`, endDate: `${period}daysAgo` }],
+            metrics: ["activeUsers", "sessions", "screenPageViews", "newUsers", "userEngagementDuration"].map((name) => ({ name })),
+          },
+          { dateRanges, dimensions: [{ name: "date" }], metrics: [{ name: "activeUsers" }, { name: "screenPageViews" }], orderBys: [{ dimension: { dimensionName: "date" } }] },
           top("sessionSource", "sessions"),
           top("pagePath", "screenPageViews"),
+          top("deviceCategory", "sessions"),
         ],
       }),
       signal: AbortSignal.timeout(5_000),
@@ -110,12 +119,17 @@ export function getGaSummary(period: Period): Promise<GaSummary> {
     if (!res.ok) throw new Error(`GA Data API ${res.status}`);
     const { reports = [] } = (await res.json()) as { reports?: { rows?: GaRow[] }[] };
     const rows = (i: number) => reports[i]?.rows ?? [];
-    const t = rows(0)[0];
+    const range = (k: number) => rows(0).find((r) => dim(r) === `date_range_${k}`);
+    const t = range(0), p = range(1);
+    const totals = (r?: GaRow): GaTotals => ({ users: n(r, 0), sessions: n(r, 1), views: n(r, 2) });
     return {
-      users: n(t, 0), sessions: n(t, 1), views: n(t, 2),
-      days: rows(1).map((r) => ({ date: dim(r), users: n(r, 0) })),
+      ...totals(t), prev: totals(p),
+      newUsers: n(t, 3),
+      engagementSec: n(t, 0) ? n(t, 4) / n(t, 0) : 0,
+      days: rows(1).map((r) => ({ date: dim(r), users: n(r, 0), views: n(r, 1) })),
       sources: rows(2).map((r) => ({ key: dim(r), sessions: n(r, 0) })),
       pages: rows(3).map((r) => ({ key: dim(r), views: n(r, 0) })),
+      devices: rows(4).map((r) => ({ key: dim(r), sessions: n(r, 0) })),
     };
   });
 }
