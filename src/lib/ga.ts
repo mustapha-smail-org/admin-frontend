@@ -41,3 +41,31 @@ export function googleClient(cfg: GaConfig = buildGaConfig()): JWT {
   jwtClient ??= new JWT({ email: cfg.clientEmail, key: cfg.privateKey, scopes: SCOPES });
   return jwtClient;
 }
+
+type GaRow = { dimensionValues?: { value: string }[]; metricValues?: { value: string }[] };
+
+export async function gaDay(day: "today" | "yesterday"): Promise<{ users: number; views: number; topSource?: string }> {
+  const cfg = buildGaConfig();
+  const { token } = await googleClient(cfg).getAccessToken();
+  if (!token) throw new Error("GA auth returned no access token");
+  const dateRanges = [{ startDate: day, endDate: day }];
+  const res = await fetch(`https://analyticsdata.googleapis.com/v1beta/properties/${cfg.propertyId}:batchRunReports`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      requests: [
+        { dateRanges, metrics: [{ name: "activeUsers" }, { name: "screenPageViews" }] },
+        { dateRanges, dimensions: [{ name: "sessionSource" }], metrics: [{ name: "sessions" }], orderBys: [{ metric: { metricName: "sessions" }, desc: true }], limit: 1 },
+      ],
+    }),
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!res.ok) throw new Error(`GA Data API ${res.status}`);
+  const { reports = [] } = (await res.json()) as { reports?: { rows?: GaRow[] }[] };
+  const totals = reports[0]?.rows?.[0]?.metricValues ?? [];
+  return {
+    users: Number(totals[0]?.value ?? 0),
+    views: Number(totals[1]?.value ?? 0),
+    topSource: reports[1]?.rows?.[0]?.dimensionValues?.[0]?.value,
+  };
+}

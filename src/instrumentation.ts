@@ -8,4 +8,9 @@ export async function register() {
     console.error(`startup: ${(err as Error).message}`);
     process.exit(1);
   }
+  // shortcut: single container only; move to a host timer if admin ever runs replicated.
+  if (process.env.ADMIN_CHECKER !== "off" && process.env.NEXT_PHASE !== "phase-production-build") {
+    const { startChecker } = await import("@/lib/alerting");
+    startChecker();
+  }
 }
