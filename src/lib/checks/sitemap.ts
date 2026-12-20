@@ -16,7 +16,12 @@ export const sitemapCheck: Check = {
     });
     const [health, { rows: [ended] }] = await Promise.all([
       catalogHealth(),
-      getPool().query("select count(*)::int as n from admin_api.events_v where slug = any($1) and not live", [slugs]),
+      // The public sitemap is cached up to ~2 h; events that ended since are not its fault.
+      getPool().query(
+        `select count(*)::int as n from admin_api.events_v
+         where slug = any($1) and not live and coalesce(end_date, start_date) < now() - interval '3 hours'`,
+        [slugs],
+      ),
     ]);
     const ok = locs >= 100 && slugs.length >= 0.8 * health.live_events && ended.n === 0;
     return {

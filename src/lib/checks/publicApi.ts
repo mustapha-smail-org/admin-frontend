@@ -1,11 +1,11 @@
 import { HOUR, pct, type Check } from ".";
 
 // Our own site: a refused connection is a real outage (red); only a timeout stays unknown.
-export async function probe(path: string): Promise<Response> {
+export async function probe(path: string, timeoutMs = 5_000): Promise<Response> {
   const base = process.env.PUBLIC_SITE_URL;
   if (!base) throw new Error("PUBLIC_SITE_URL is not set");
   try {
-    return await fetch(new URL(path, base), { signal: AbortSignal.timeout(5_000), cache: "no-store" });
+    return await fetch(new URL(path, base), { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
   } catch (err) {
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) throw err;
     return Response.error();
@@ -48,7 +48,13 @@ export const publicApiCheck: Check = {
   label: "API publique",
   async run() {
     const started = Date.now();
-    const res = await probe("/api/events?limit=1");
+    let res: Response;
+    try {
+      res = await probe("/api/events?limit=1", 2_500);
+    } catch (err) {
+      if (err instanceof Error && err.name === "TimeoutError") return { status: "red", value: "> 2 s" };
+      throw err;
+    }
     await res.body?.cancel();
     const ms = Date.now() - started;
     const probeOk = res.status === 200 && ms < 2_000;

@@ -18,19 +18,24 @@ const setState = (key: string, status: string, notified: boolean) =>
 export async function applyAlerts(results: CheckResult[], now = new Date()): Promise<void> {
   const { rows } = await getPool().query("select check_key, status, last_notified_at, muted_until from admin_api.alert_state_v");
   const states = new Map((rows as State[]).map((r) => [r.check_key, r]));
+  const link = `${process.env.ADMIN_ORIGIN ?? "https://admin.panamespot.fr"}/`;
   for (const r of results) {
     if (r.status === "unknown") continue;
-    const prev = states.get(r.key);
-    const wasRed = prev?.status === "red";
-    const muted = prev?.muted_until != null && new Date(prev.muted_until) > now;
-    const lastSent = prev?.last_notified_at ? new Date(prev.last_notified_at).getTime() : undefined;
-    const due = r.status === "red" ? !wasRed || lastSent === undefined || now.getTime() - lastSent >= DAY : wasRed;
-    const send = due && !muted;
-    if (send) {
-      const head = r.status === "red" ? "[ROUGE]" : "[OK]";
-      await notify(`${head} ${r.label} : ${r.value}${r.detail ? ` (${r.detail})` : ""}`);
+    try {
+      const prev = states.get(r.key);
+      const wasRed = prev?.status === "red";
+      const muted = prev?.muted_until != null && new Date(prev.muted_until) > now;
+      const lastSent = prev?.last_notified_at ? new Date(prev.last_notified_at).getTime() : undefined;
+      const due = r.status === "red" ? !wasRed || lastSent === undefined || now.getTime() - lastSent >= DAY : wasRed;
+      const send = due && !muted;
+      if (send) {
+        const head = r.status === "red" ? "[ROUGE]" : "[OK]";
+        await notify(`${head} ${r.label} : ${r.value}${r.detail ? ` (${r.detail})` : ""}\n${link}`);
+      }
+      if (send || prev?.status !== r.status) await setState(r.key, r.status, send);
+    } catch (err) {
+      console.error(`alert ${r.key}: ${err instanceof Error ? err.name : "error"}`);
     }
-    if (send || prev?.status !== r.status) await setState(r.key, r.status, send);
   }
 }
 

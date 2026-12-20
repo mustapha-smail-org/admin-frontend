@@ -6,7 +6,7 @@ export type CatalogHealth = {
   live_events: number; ended_events: number; unenriched_live: number; live_no_coords: number;
   live_no_image: number; inverted_display_times: number; newest_source_update: Date | null;
 };
-export type JobRun = { job: "INGESTION" | "ENRICHMENT"; status: string | null; counts: Record<string, number>; started_at: Date; finished_at?: Date | null };
+export type JobRun = { job: "INGESTION" | "ENRICHMENT"; status: string | null; counts: Record<string, number>; started_at: Date; finished_at?: Date | null; error?: string | null };
 
 let health: { at: number; value: Promise<CatalogHealth> } | undefined;
 
@@ -25,11 +25,25 @@ export function catalogHealth(): Promise<CatalogHealth> {
 
 export async function lastRun(job: JobRun["job"], status?: string): Promise<JobRun | undefined> {
   const { rows } = await getPool().query(
-    `select job, status, counts, started_at, finished_at from admin_api.job_runs_v
+    `select job, status, counts, started_at, finished_at, error from admin_api.job_runs_v
      where job = $1 ${status ? "and status = $2" : ""} order by started_at desc limit 1`,
     status ? [job, status] : [job],
   );
   return rows[0];
+}
+
+// Summed over 24 h: one cycle's 1/1 invalid would make the ratio flap.
+export async function enrichmentWindow(): Promise<{ tried: number; invalid: number }> {
+  const { rows: [r] } = await getPool().query(
+    `select coalesce(sum((counts->>'tried')::int), 0)::int as tried, coalesce(sum((counts->>'invalid')::int), 0)::int as invalid
+     from admin_api.job_runs_v where job = 'ENRICHMENT' and started_at > now() - interval '24 hours'`,
+  );
+  return r;
+}
+
+export async function runtimeConfig(key: string): Promise<string | undefined> {
+  const { rows } = await getPool().query("select value from admin_api.runtime_config_v where key = $1", [key]);
+  return rows[0]?.value;
 }
 
 export async function recentRuns(): Promise<JobRun[]> {
