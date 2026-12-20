@@ -27,12 +27,10 @@ export async function applyAlerts(results: CheckResult[], now = new Date()): Pro
       const muted = prev?.muted_until != null && new Date(prev.muted_until) > now;
       const lastSent = prev?.last_notified_at ? new Date(prev.last_notified_at).getTime() : undefined;
       const due = r.status === "red" ? !wasRed || lastSent === undefined || now.getTime() - lastSent >= DAY : wasRed;
-      const send = due && !muted;
-      if (send) {
-        const head = r.status === "red" ? "[ROUGE]" : "[OK]";
-        await notify(`${head} ${r.label} : ${r.value}${r.detail ? ` (${r.detail})` : ""}\n${link}`);
-      }
-      if (send || prev?.status !== r.status) await setState(r.key, r.status, send);
+      const head = r.status === "red" ? "[ROUGE]" : "[OK]";
+      // A failed send stays un-notified, so the next tick retries it.
+      const sent = due && !muted && await notify(`${head} ${r.label} : ${r.value}${r.detail ? ` (${r.detail})` : ""}\n${link}`);
+      if (sent || prev?.status !== r.status) await setState(r.key, r.status, sent);
     } catch (err) {
       console.error(`alert ${r.key}: ${err instanceof Error ? err.name : "error"}`);
     }

@@ -4,7 +4,7 @@ import type { CheckResult } from "@/lib/checks";
 type Row = { check_key: string; status: string; last_notified_at: Date | null; muted_until: Date | null };
 const state = new Map<string, Row>();
 let clock = new Date();
-const notify = vi.fn(async (text: string) => { void text; });
+const notify = vi.fn(async (text: string) => { void text; return true; });
 
 vi.mock("@/lib/telegram", () => ({ notify: (t: string) => notify(t) }));
 vi.mock("@/lib/ga", () => ({ gaDay: async () => ({ users: 41, views: 120, topSource: "facebook.com" }) }));
@@ -67,6 +67,21 @@ describe("applyAlerts", () => {
     expect(state.get("import")?.status).toBe("red");
     await at(t0 + 3 * H, "red");
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("failed send", () => {
+  it("retriesOnNextTickWhenTelegramFails", async () => {
+    const t0 = Date.UTC(2026, 11, 1, 10);
+    notify.mockResolvedValueOnce(false);
+    await at(t0, "red");
+    expect(state.get("import")?.status).toBe("red");
+    expect(state.get("import")?.last_notified_at).toBeNull();
+    await at(t0 + 15 * 60_000, "red");
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(state.get("import")?.last_notified_at).not.toBeNull();
+    await at(t0 + 30 * 60_000, "red");
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 });
 
