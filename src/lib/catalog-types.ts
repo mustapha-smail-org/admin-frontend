@@ -14,5 +14,8 @@ export type AuditEntry = { id: string; at: string; actor: string; action: string
 export type CatalogDetail = CatalogRow & {
   slug: string; zipcode: string | null; arrondissement: number | null; source_url: string | null; source_updated_at: string | null;
   enrichment_model: string | null; enriched_at: string | null; last_attempt_at: string | null; enrichment_failures: number;
-  override_note: string | null; history: AuditEntry[];
+  override_note: string | null; public_url?: string | null;
+  norm_categories: string[] | null; mood_affinities: string[] | null; social_contexts: string[] | null; semantic_tags: string[] | null;
+  energy_level: string | null; environment_fallback: string | null; uniqueness_score: number | null; quality_score: number | null;
+  rank_score: number | null; enrichment_version: number | null; history: AuditEntry[];
 };

@@ -7,9 +7,10 @@ export async function GET(request: Request): Promise<Response> {
   if (!(await isAuthenticated())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const id = new URL(request.url).searchParams.get("id");
   if (!isEventId(id)) return NextResponse.json({ error: "bad request" }, { status: 400 });
+  const site = process.env.PUBLIC_SITE_URL?.replace(/\/+$/, "");
   try {
     const d = await getDetail(id);
-    return d ? NextResponse.json(d) : NextResponse.json({ error: "not found" }, { status: 404 });
+    return d ? NextResponse.json({ ...d, public_url: site && `${site}/events/${encodeURIComponent(d.slug)}` }) : NextResponse.json({ error: "not found" }, { status: 404 });
   } catch {
     return NextResponse.json({ error: "unavailable" }, { status: 503 });
   }

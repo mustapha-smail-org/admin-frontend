@@ -12,7 +12,7 @@ beforeEach(() => {
 
 describe("catalog db", () => {
   it("problemsTabListsInvertedTimesAndNoCoords", async () => {
-    expect(PROBLEMS).toBe("live AND (inverted_times OR NOT has_coords OR NOT has_image)");
+    expect(PROBLEMS).toBe("live AND NOT hidden AND (inverted_times OR NOT has_coords OR NOT has_image OR enrichment_failures >= 2)");
     await listCatalog("problems");
     expect(query.mock.calls[0][0]).toContain(PROBLEMS);
     expect(query.mock.calls[0][0]).toContain("admin_api.events_v");
@@ -41,7 +41,7 @@ describe("catalog db", () => {
     const until = new Date(Date.now() + 7 * day).toISOString();
     await setPin("e1", until);
     expect(query.mock.calls[0][0]).toContain("admin_api.set_event_pin(");
-    expect(query.mock.calls[0][1]).toEqual(["e1", until, "mustapha"]);
+    expect(query.mock.calls[0][1]).toEqual(["e1", new Date(until).toISOString(), "mustapha"]);
     await setPin("e1", null);
     expect(query.mock.calls[1][1]).toEqual(["e1", null, "mustapha"]);
   });

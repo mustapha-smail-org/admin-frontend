@@ -10,6 +10,11 @@ const PIN_DAYS = [7, 30, 90];
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
 const fmt = (d: string | null) => (d ? dateFmt.format(new Date(d)) : "—");
 
+const list = (a: string[] | null) => (a?.length ? a.join(", ") : "—");
+const num = (n: number | null) => (n === null || n === undefined ? "—" : String(n));
+const isHttp = (u: string | null): u is string => !!u && /^https?:\/\//.test(u);
+const linkProps = { target: "_blank", rel: "noopener noreferrer", className: "text-blue underline" } as const;
+
 function flags(r: CatalogRow): string[] {
   return [r.hidden && "masqué", r.pinned_until && new Date(r.pinned_until) > new Date() && "épinglé", r.inverted_times && "horaires inversés",
     !r.has_coords && "sans coordonnées", !r.has_image && "sans image", r.enrichment_status !== "ENRICHED" && `enrichissement ${r.enrichment_status}`]
@@ -136,9 +141,12 @@ function Drawer({ id, onClose }: { id: string; onClose: () => void }) {
 
   const fields: [string, string][] = d ? [
     ["Identifiant", d.id], ["Début", fmt(d.start_date)], ["Fin", fmt(d.end_date)], ["Lieu", d.venue_name ?? "—"],
-    ["Code postal", d.zipcode ?? "—"], ["Source", d.source_url ?? "—"], ["Mis à jour à la source", fmt(d.source_updated_at)],
+    ["Code postal", d.zipcode ?? "—"], ["Mis à jour à la source", fmt(d.source_updated_at)],
     ["Statut d'enrichissement", d.enrichment_status], ["Modèle", d.enrichment_model ?? "—"], ["Enrichi le", fmt(d.enriched_at)],
     ["Dernière tentative", fmt(d.last_attempt_at)], ["Échecs", String(d.enrichment_failures)],
+    ["Catégories", list(d.norm_categories)], ["Ambiances", list(d.mood_affinities)], ["Contextes", list(d.social_contexts)],
+    ["Tags", list(d.semantic_tags)], ["Énergie", d.energy_level ?? "—"], ["Environnement", d.environment_fallback ?? "—"],
+    ["Unicité", num(d.uniqueness_score)], ["Qualité", num(d.quality_score)], ["Rang", num(d.rank_score)], ["Version", num(d.enrichment_version)],
   ] : [];
 
   return (
@@ -152,6 +160,10 @@ function Drawer({ id, onClose }: { id: string; onClose: () => void }) {
           <dl className="space-y-1 text-sm">
             {fields.map(([k, v]) => <div key={k} className="flex gap-2"><dt className="w-40 shrink-0 text-muted">{k}</dt><dd className="break-all">{v}</dd></div>)}
           </dl>
+          <p className="space-x-3 text-sm">
+            {d.public_url && <a href={d.public_url} {...linkProps}>Page publique</a>}
+            {isHttp(d.source_url) && <a href={d.source_url} {...linkProps}>Source</a>}
+          </p>
           {d.override_note && <p className="text-sm"><span className="font-medium">Note : </span>{d.override_note}</p>}
           <div>
             <h3 className="mb-1 text-sm font-medium">Historique</h3>

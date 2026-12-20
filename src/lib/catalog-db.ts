@@ -5,7 +5,7 @@ export const PAGE_SIZE = 50;
 const MAX_NOTE = 2000;
 const MAX_PIN_MS = 90 * 86_400_000;
 
-export const PROBLEMS = "live AND (inverted_times OR NOT has_coords OR NOT has_image)";
+export const PROBLEMS = "live AND NOT hidden AND (inverted_times OR NOT has_coords OR NOT has_image OR enrichment_failures >= 2)";
 // Fixed SQL fragments; user input never reaches the SQL text.
 const WHERE: Record<Tab, string> = {
   problems: PROBLEMS,
@@ -79,7 +79,7 @@ export async function setPin(id: string, until: string | null): Promise<void> {
   const by = actor();
   const t = until === null ? null : Date.parse(until);
   if (!isEventId(id) || (t !== null && (!Number.isFinite(t) || t <= Date.now() || t > Date.now() + MAX_PIN_MS))) throw new Error("invalid input");
-  await getPool().query("select admin_api.set_event_pin($1, $2, $3)", [id, until, by]);
+  await getPool().query("select admin_api.set_event_pin($1, $2, $3)", [id, t === null ? null : new Date(t).toISOString(), by]);
 }
 
 export async function requestReenrich(id: string): Promise<void> {

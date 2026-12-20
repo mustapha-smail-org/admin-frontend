@@ -18,6 +18,7 @@ export async function POST(request: Request): Promise<Response> {
     else return NextResponse.json({ error: "bad request" }, { status: 400 });
     return NextResponse.json({ ok: true });
   } catch (e) {
+    if ((e as { code?: string }).code === "P0002") return NextResponse.json({ error: "not found" }, { status: 404 });
     const bad = e instanceof Error && e.message === "invalid input";
     return NextResponse.json({ error: bad ? "bad request" : "unavailable" }, { status: bad ? 400 : 503 });
   }
