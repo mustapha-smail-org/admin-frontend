@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/* ── Paname Spot brand tokens (shared with the public app) ──────────────────
+   Brand Guidelines v1.0: Midnight #071A33 · Paname Red #F2384A · Paris Blue
+   #2474E5 · Warm White #F8F6F1 · Charcoal #15171A. Semantic split enables dark
+   mode: --ink = headings, --fg = body text, --navy = intentional navy surfaces. */
+:root {
+  color-scheme: light;
+  --surface: #F8F6F1;
+  --surface-2: #EDEBE4;
+  --card: #FFFFFF;
+  --ink: #071A33;
+  --fg: #15171A;
+  --muted: #6A6E75;
+  --line: #E7E4DC;
+  --navy: #071A33;
+  --on-navy: #F8F6F1;
+  --red: #F2384A;
+  --blue: #2474E5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface: #071A33;
+    --surface-2: #0C2340;
+    --card: #0E2744;
+    --ink: #F4F1EA;
+    --fg: #E4E7EC;
+    --muted: #9AA7B8;
+    --line: #22406A;
+    --navy: #123563;
+    --on-navy: #F4F1EA;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #071A33;
+  --surface-2: #0C2340;
+  --card: #0E2744;
+  --ink: #F4F1EA;
+  --fg: #E4E7EC;
+  --muted: #9AA7B8;
+  --line: #22406A;
+  --navy: #123563;
+  --on-navy: #F4F1EA;
+}
+
+/* Expose the tokens as Tailwind v4 utilities (bg-surface, text-ink, …). */
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-navy: var(--navy);
+  --color-on-navy: var(--on-navy);
+  --color-red: var(--red);
+  --color-blue: var(--blue);
+  --font-sans: var(--font-inter);
+  --font-display: var(--font-space-grotesk);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--fg);
+  font-family: var(--font-inter), "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, .disp {
+  font-family: var(--font-space-grotesk), "Space Grotesk", var(--font-inter), sans-serif;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; }
+
+/* Brand focus ring (Paname Red), matching the public app. */
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
+}
+
+/* Small uppercase label, brand red — the app's "eyebrow". */
+.eyebrow {
+  color: var(--red);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
