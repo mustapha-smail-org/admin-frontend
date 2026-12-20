@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isAuthenticated } from "@/lib/guard";
 import { getItem } from "@/lib/inbox-db";
 import { isId, isKind } from "@/lib/inbox-types";
 import { STATUS_LABEL } from "../../labels";
@@ -8,6 +9,7 @@ import { StatusForm } from "./StatusForm";
 export const dynamic = "force-dynamic";
 
 export default async function InboxItemPage({ params }: { params: Promise<{ kind: string; id: string }> }) {
+  if (!(await isAuthenticated())) notFound();
   const { kind, id } = await params;
   if (!isKind(kind) || !isId(id)) notFound();
   const item = await getItem(kind, id);
