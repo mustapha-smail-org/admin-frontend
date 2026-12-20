@@ -1,0 +1,22 @@
+name: Main
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: mustapha-smail-org/deployment-workflows/.github/workflows/ci-main-node.yml@main
+    with:
+      service-name: admin-frontend
+      node-version: '22'
+      sonar-project-key: mustapha-smail-org_admin-frontend
+      sonar-project-name: 'Paname Spot Admin'
+      sonar-organization: mustapha-smail-org
+      coverage-threshold: '85'
+    secrets:
+      sonar-token: ${{ secrets.SONAR_TOKEN }}

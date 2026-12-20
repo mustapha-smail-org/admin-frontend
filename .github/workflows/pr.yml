@@ -1,0 +1,20 @@
+name: PR
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: mustapha-smail-org/deployment-workflows/.github/workflows/ci-pr-node.yml@main
+    with:
+      node-version: '22'
+      sonar-project-key: mustapha-smail-org_admin-frontend
+      sonar-project-name: 'Paname Spot Admin'
+      sonar-organization: mustapha-smail-org
+      coverage-threshold: '85'
+      run-e2e: false
+    secrets:
+      sonar-token: ${{ secrets.SONAR_TOKEN }}

@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+.github
+coverage
+*.tsbuildinfo
+.env*
+Dockerfile
+.dockerignore
+README.md
+ga-sa*.json
