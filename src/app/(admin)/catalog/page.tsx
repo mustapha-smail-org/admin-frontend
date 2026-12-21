@@ -1,18 +1,18 @@
-import { redirect } from "next/navigation";
-import { isAuthenticated } from "@/lib/guard";
+import { Suspense } from "react";
 import { CatalogList } from "./CatalogList";
 
 export const dynamic = "force-dynamic";
 
-export default async function CatalogPage() {
-  if (!(await isAuthenticated())) redirect("/login");
+export default function CatalogPage() {
   return (
-    <section className="space-y-6">
+    <section aria-labelledby="cat-h" className="flex flex-col gap-5">
       <div>
-        <p className="eyebrow mb-2">Catalogue</p>
-        <h1 className="text-2xl font-semibold">Modération des événements</h1>
+        <h1 id="cat-h" className="h1 m-0">Catalogue</h1>
+        <p className="mt-1.5 text-muted">Corrigez, masquez ou mettez en avant un événement. Chaque action est inscrite au journal.</p>
       </div>
-      <CatalogList />
+      <Suspense fallback={<p className="text-muted">Chargement…</p>}>
+        <CatalogList />
+      </Suspense>
     </section>
   );
 }

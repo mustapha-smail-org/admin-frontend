@@ -5,6 +5,7 @@ import { quotaExhausted } from "./quota";
 export const enrichmentCheck: Check = {
   key: "enrichment",
   label: "Enrichissement",
+  rule: "dernier passage il y a moins de 30 min, moins de 20 % d’invalides sur 24 h, moins de 200 événements en attente",
   async run() {
     const [paused, run, health, last24h] = await Promise.all([
       runtimeConfig("enrichment.soft-paused"), lastRun("ENRICHMENT"), catalogHealth(), enrichmentWindow(),

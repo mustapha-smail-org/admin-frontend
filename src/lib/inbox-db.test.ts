@@ -39,8 +39,17 @@ describe("inbox db", () => {
     expect(page.rows).toHaveLength(50);
     expect(page.nextCursor).toBe(encodeCursor("51"));
     await listInbox("feedback", undefined, page.nextCursor);
-    expect(query.mock.calls[1][1]).toEqual([null, "51"]);
+    expect(query.mock.calls[1][1]).toEqual([null, "51", null]);
     await expect(listInbox("feedback", undefined, Buffer.from("v1:1 or 1=1").toString("base64url"))).rejects.toThrow(/cursor/);
     expect(JSON.stringify(query.mock.calls[0][0])).not.toContain("email");
+  });
+
+  it("filtersByKnownTypeOnly", async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+    await listInbox("report", "OPEN", undefined, "EVENT_CANCELLED");
+    expect(query.mock.calls[0][1]).toEqual(["OPEN", null, "EVENT_CANCELLED"]);
+    expect(query.mock.calls[0][0]).toContain("event_id");
+    await expect(listInbox("feedback", undefined, undefined, "EVENT_CANCELLED")).rejects.toThrow(/type/);
+    await expect(listInbox("report", undefined, undefined, "x' or 1=1")).rejects.toThrow(/type/);
   });
 });

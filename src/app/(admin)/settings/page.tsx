@@ -1,20 +1,19 @@
-import { redirect } from "next/navigation";
-import { isAuthenticated } from "@/lib/guard";
+import { Suspense } from "react";
+import { CHECKS } from "@/lib/checks";
 import { listAlerts, listConfig } from "@/lib/settings-db";
 import { SettingsTabs } from "./SettingsTabs";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  if (!(await isAuthenticated())) redirect("/login");
   const [config, alerts] = await Promise.all([listConfig(), listAlerts()]);
+  const labels = Object.fromEntries(CHECKS.map((c) => [c.key, c.label]));
   return (
-    <section className="space-y-6">
-      <div>
-        <p className="eyebrow mb-2">Réglages</p>
-        <h1 className="text-2xl font-semibold">Configuration du back office</h1>
-      </div>
-      <SettingsTabs config={JSON.parse(JSON.stringify(config))} alerts={JSON.parse(JSON.stringify(alerts))} />
+    <section aria-labelledby="set-h" className="flex max-w-[1000px] flex-col gap-5">
+      <h1 id="set-h" className="h1 m-0">Réglages</h1>
+      <Suspense>
+        <SettingsTabs config={JSON.parse(JSON.stringify(config))} alerts={JSON.parse(JSON.stringify(alerts))} labels={labels} />
+      </Suspense>
     </section>
   );
 }

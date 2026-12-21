@@ -78,3 +78,7 @@ export type AlertState = { check_key: string; status: string; since: Date; last_
 export async function alertStates(): Promise<AlertState[]> {
   return (await getPool().query("select check_key, status, since, last_notified_at, muted_until from admin_api.alert_state_v")).rows;
 }
+
+// A red check that nobody muted: drives the red dot in the navigation.
+export const hasActiveAlert = (states: Pick<AlertState, "status" | "muted_until">[], now = Date.now()) =>
+  states.some((s) => s.status === "red" && !(s.muted_until && new Date(s.muted_until).getTime() > now));

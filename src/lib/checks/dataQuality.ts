@@ -4,6 +4,7 @@ import { pct, type Check } from ".";
 export const dataQualityCheck: Check = {
   key: "dataQuality",
   label: "Qualité des données",
+  rule: "aucun horaire inversé, moins de 5 % d’événements sans coordonnées",
   async run() {
     const h = await catalogHealth();
     const noCoords = h.live_events ? h.live_no_coords / h.live_events : 0;

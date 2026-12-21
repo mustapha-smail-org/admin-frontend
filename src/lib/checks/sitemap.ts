@@ -6,6 +6,7 @@ import { probe } from "./publicApi";
 export const sitemapCheck: Check = {
   key: "sitemap",
   label: "Sitemap",
+  rule: "réponse 200, au moins 80 % des événements en ligne, aucun événement terminé",
   async run() {
     const res = await probe("/sitemap.xml");
     if (!res.ok) return { status: "red", value: res.status ? `HTTP ${res.status}` : "injoignable" };

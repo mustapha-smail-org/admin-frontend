@@ -4,6 +4,7 @@ import { ageHours, fr, type Check } from ".";
 export const importCheck: Check = {
   key: "import",
   label: "Import",
+  rule: "dernier import réussi il y a moins de 26 h, au moins 1 événement publié",
   async run() {
     const run = await lastRun("INGESTION", "SUCCESS");
     if (!run) return { status: "red", value: "aucun import réussi" };

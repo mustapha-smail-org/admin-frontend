@@ -14,6 +14,7 @@ export function quotaExhausted(run: JobRun): boolean {
 export const quotaCheck: Check = {
   key: "quota",
   label: "Quota Gemini",
+  rule: "moins de 90 % du budget quotidien utilisé",
   async run() {
     const [run, budgetValue] = await Promise.all([lastRun("ENRICHMENT"), runtimeConfig("enrichment.daily-budget")]);
     const budget = Number(budgetValue) > 0 ? Number(budgetValue) : 400;

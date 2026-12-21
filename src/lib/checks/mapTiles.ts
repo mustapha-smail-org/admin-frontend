@@ -5,6 +5,7 @@ const TILE = "https://a.basemaps.cartocdn.com/light_all/12/2074/1409.png";
 export const mapTilesCheck: Check = {
   key: "mapTiles",
   label: "Fonds de carte",
+  rule: "la tuile test n’est pas l’image filigranée « clé requise » de CARTO",
   async run() {
     const res = await fetch(`${TILE}?key=${encodeURIComponent(process.env.CARTO_API_KEY ?? "")}`, {
       headers: { referer: "https://panamespot.fr/" },
