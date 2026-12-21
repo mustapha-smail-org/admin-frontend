@@ -2,43 +2,41 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useToast } from "@/components/Toast";
 import { STATUSES, type Kind, type Status } from "@/lib/inbox-types";
+import { INBOX_CHANGED } from "../../InboxList";
 import { STATUS_LABEL } from "../../labels";
 
 export function StatusForm({ kind, id, status, note }: { kind: Kind; id: string; status: Status; note: string }) {
   const router = useRouter();
-  const [s, setS] = useState(status);
+  const toast = useToast();
   const [n, setN] = useState(note);
-  const [msg, setMsg] = useState<string>();
+  const [busy, setBusy] = useState(false);
 
-  async function save() {
-    setMsg(undefined);
+  async function save(s: Status) {
+    setBusy(true);
     const res = await fetch("/api/inbox/status", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind, id, status: s, note: n }),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, id, status: s, note: n }),
     }).catch(() => undefined);
-    if (res?.ok) {
-      router.refresh();
-      setMsg("Enregistré.");
-    } else setMsg("Échec de l'enregistrement.");
+    setBusy(false);
+    if (!res?.ok) return toast("Échec : statut inchangé, réessayez");
+    toast(`Passé à ${STATUS_LABEL[s]}`);
+    window.dispatchEvent(new Event(INBOX_CHANGED));
+    router.refresh();
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-3">
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium">Statut</span>
-        <select value={s} onChange={(e) => setS(e.target.value as Status)} className="rounded-md border border-line bg-card px-2 py-1.5">
-          {STATUSES.map((x) => <option key={x} value={x}>{STATUS_LABEL[x]}</option>)}
-        </select>
-      </label>
-      <label className="block text-sm">
-        <span className="mb-1 block font-medium">Note interne</span>
-        <textarea value={n} onChange={(e) => setN(e.target.value)} maxLength={2000} rows={4}
-          className="w-full rounded-md border border-line bg-card p-2" />
-      </label>
-      <button type="submit" className="rounded-md bg-navy px-4 py-1.5 text-sm text-on-navy">Enregistrer</button>
-      {msg && <p role="status" className="text-sm text-muted">{msg}</p>}
+    <form onSubmit={(e) => e.preventDefault()} className="flex flex-col gap-3">
+      <label htmlFor="note" className="text-sm">Note interne <span className="text-muted">(jamais montrée au visiteur)</span></label>
+      <textarea id="note" value={n} onChange={(e) => setN(e.target.value)} maxLength={2000} rows={3} className="fld" />
+      <div role="group" aria-label="Changer le statut" className="flex flex-wrap gap-1.5">
+        {STATUSES.map((s) => (
+          <button key={s} type="button" disabled={busy} aria-pressed={status === s} onClick={() => void save(s)}
+            className={`btn ${status === s ? "border-ink text-ink" : ""} ${s === "RESOLVED" && status !== s ? "btn-primary" : ""}`}>
+            {status === s ? `${STATUS_LABEL[s]} (actuel)` : STATUS_LABEL[s]}
+          </button>
+        ))}
+      </div>
     </form>
   );
 }

@@ -6,14 +6,17 @@ import { dataQualityCheck } from "./dataQuality";
 import { mapTilesCheck } from "./mapTiles";
 import { sitemapCheck } from "./sitemap";
 import { publicApiCheck } from "./publicApi";
+import { databaseCheck } from "./database";
+import { serverCheck } from "./server";
 
 export type Status = "green" | "red" | "unknown";
 export type Outcome = { status: Status; value: string; detail?: string };
-export type Check = { key: string; label: string; run(): Promise<Outcome> };
-export type CheckResult = Outcome & { key: string; label: string };
+// rule: when the check is green, in plain words for the Overview.
+export type Check = { key: string; label: string; rule?: string; run(): Promise<Outcome> };
+export type CheckResult = Outcome & { key: string; label: string; rule?: string };
 
 export const CHECKS: Check[] = [
-  importCheck, enrichmentCheck, quotaCheck, freshnessCheck, dataQualityCheck, mapTilesCheck, sitemapCheck, publicApiCheck,
+  importCheck, enrichmentCheck, quotaCheck, freshnessCheck, dataQualityCheck, mapTilesCheck, sitemapCheck, publicApiCheck, databaseCheck, serverCheck,
 ];
 
 export const HOUR = 3_600_000;
@@ -28,12 +31,12 @@ export function withTimeout<T>(p: Promise<T>, ms = 5_000): Promise<T> {
 
 // A failing or slow source is "unknown", never red: only a real reading can alert.
 export function runAllChecks(checks: Check[] = CHECKS): Promise<CheckResult[]> {
-  return Promise.all(checks.map(async ({ key, label, run }) => {
+  return Promise.all(checks.map(async ({ key, label, rule, run }) => {
     try {
-      return { key, label, ...(await withTimeout(run())) };
+      return { key, label, rule, ...(await withTimeout(run())) };
     } catch (err) {
       console.error(`check ${key}: ${err instanceof Error ? err.name : "error"}`);
-      return { key, label, status: "unknown" as const, value: "indisponible" };
+      return { key, label, rule, status: "unknown" as const, value: "indisponible" };
     }
   }));
 }

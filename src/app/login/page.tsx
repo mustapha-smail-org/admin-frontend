@@ -37,23 +37,25 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 px-6">
-      <div>
-        <p className="eyebrow mb-2">Paname Spot · Admin</p>
-        <h1 className="text-2xl font-semibold">Connexion</h1>
+    <main className="grid min-h-screen place-items-center bg-[radial-gradient(ellipse_at_top,#0E2746,#06162B_60%)] px-6">
+      <div className="flex w-full max-w-sm flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="var(--red)" d="M12 2c-3.9 0-7 3.1-7 7 0 5 7 13 7 13s7-8 7-13c0-3.9-3.1-7-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" />
+          </svg>
+          <h1 className="m-0 text-[32px] font-semibold leading-none">Paname Spot</h1>
+          <p className="m-0 text-muted">La régie du site. Accès réservé.</p>
+        </div>
+        <form onSubmit={onSubmit} className="flex flex-col gap-3 rounded-xl border border-line bg-card p-5">
+          <label htmlFor="password" className="text-sm">Mot de passe</label>
+          <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={256} className="fld" />
+          <label htmlFor="totp" className="text-sm">Code à 6 chiffres <span className="text-muted">(application d&apos;authentification)</span></label>
+          <input id="totp" name="totp" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required className="fld tracking-[0.3em]" />
+          <p role="alert" className="m-0 min-h-5 text-sm text-alert">{error}</p>
+          <button type="submit" disabled={busy} className="btn btn-primary">{busy ? "Vérification…" : "Se connecter"}</button>
+        </form>
+        <p className="m-0 text-xs text-muted">5 essais, puis 15 minutes d&apos;attente. Chaque connexion est signalée sur Telegram.</p>
       </div>
-      <form onSubmit={onSubmit} className="flex flex-col gap-3 rounded-xl border border-line bg-card p-5">
-        <label htmlFor="password" className="text-sm text-muted">Mot de passe</label>
-        <input id="password" name="password" type="password" autoComplete="current-password" required maxLength={256}
-          className="rounded-md border border-line bg-surface px-3 py-2" />
-        <label htmlFor="totp" className="text-sm text-muted">Code à 6 chiffres</label>
-        <input id="totp" name="totp" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required
-          className="rounded-md border border-line bg-surface px-3 py-2 tracking-widest" />
-        <p role="alert" className="min-h-5 text-sm text-red">{error}</p>
-        <button type="submit" disabled={busy} className="rounded-md bg-navy px-3 py-2 font-medium text-on-navy disabled:opacity-40">
-          {busy ? "…" : "Se connecter"}
-        </button>
-      </form>
     </main>
   );
 }

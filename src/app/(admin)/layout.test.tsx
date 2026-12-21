@@ -11,6 +11,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn() }),
 }));
 
+vi.mock("@/lib/ops", async (orig) => ({
+  hasActiveAlert: (await orig<typeof import("@/lib/ops")>()).hasActiveAlert,
+  alertStates: async () => [{ check_key: "mapTiles", status: "red", since: new Date(), last_notified_at: null, muted_until: null }],
+  openInboxCount: async () => { throw new Error("db down"); },
+}));
+
 beforeAll(setTestEnv);
 beforeEach(() => { token = undefined; });
 
@@ -23,6 +29,7 @@ describe("admin layout guard", () => {
 
   it("renders the shell with a valid session", async () => {
     token = createSessionToken(process.env.SESSION_SECRET!, "1");
-    await expect(AdminLayout({ children: null })).resolves.toBeTruthy();
+    const el = await AdminLayout({ children: null });
+    expect(el.props).toMatchObject({ alert: true, openCount: undefined });
   });
 });

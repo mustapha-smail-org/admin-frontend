@@ -46,6 +46,7 @@ async function gatewayWindow(): Promise<Omit<Reading, "at"> | undefined> {
 export const publicApiCheck: Check = {
   key: "publicApi",
   label: "API publique",
+  rule: "réponse en moins de 2 s, moins de 1 % d’erreurs 5xx et aucune réponse 429 sur 1 h",
   async run() {
     const started = Date.now();
     let res: Response;

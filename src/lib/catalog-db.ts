@@ -35,7 +35,7 @@ export async function listCatalog(tab: Tab, search?: string, cursor?: string): P
   if (cursor !== undefined && after === undefined) throw new Error("invalid cursor");
   const { rows } = await getPool().query(
     `select id, title, venue_name, start_date, end_date, live, inverted_times, has_coords, has_image,
-            enrichment_status, hidden, pinned_until
+            enrichment_status, hidden, pinned_until, override_note, enrichment_failures, norm_categories, rank_score
      from admin_api.events_v
      where ${WHERE[tab]} and ($1::text is null or title ilike $1 or venue_name ilike $1) and ($2::text is null or id > $2)
      order by id limit ${PAGE_SIZE + 1}`,

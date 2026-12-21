@@ -1,3 +1,4 @@
+import { recordTick } from "@/lib/check-history";
 import { runAllChecks, type CheckResult } from "@/lib/checks";
 import { getPool } from "@/lib/db";
 import { gaDay } from "@/lib/ga";
@@ -85,7 +86,11 @@ export function startChecker(everyMs = 15 * 60_000): void {
     if (running) return;
     running = true;
     try {
-      await step("alerts", async () => applyAlerts(await runAllChecks()));
+      await step("alerts", async () => {
+        const results = await runAllChecks();
+        recordTick(results);
+        await applyAlerts(results);
+      });
       await step("digest", () => sendDigestIfDue());
     } finally {
       running = false;

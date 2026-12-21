@@ -1,5 +1,5 @@
 import { getPool } from "@/lib/db";
-import { isId, isStatus, type InboxRow, type Kind, type Status } from "@/lib/inbox-types";
+import { isId, isStatus, isType, type InboxRow, type Kind, type Status } from "@/lib/inbox-types";
 
 export const PAGE_SIZE = 50;
 const MAX_NOTE = 2000;
@@ -7,7 +7,7 @@ const MAX_NOTE = 2000;
 // Identifiers come from this table only; user input never reaches the SQL text.
 const SOURCE: Record<Kind, { view: string; fn: string; extra: string }> = {
   feedback: { view: "admin_api.feedback_v", fn: "admin_api.set_feedback_status", extra: "" },
-  report: { view: "admin_api.reports_v", fn: "admin_api.set_report_status", extra: ", event_slug, event_title" },
+  report: { view: "admin_api.reports_v", fn: "admin_api.set_report_status", extra: ", event_id, event_slug, event_title" },
 };
 
 export type InboxItem = InboxRow & { message: string; email: string | null; internal_note: string | null; processed_at: Date | null };
@@ -19,16 +19,17 @@ export function decodeCursor(cursor: string): string | undefined {
   return m?.[1];
 }
 
-export async function listInbox(kind: Kind, status?: Status, cursor?: string): Promise<{ rows: InboxRow[]; nextCursor?: string }> {
+export async function listInbox(kind: Kind, status?: Status, cursor?: string, type?: string): Promise<{ rows: InboxRow[]; nextCursor?: string }> {
+  if (type !== undefined && !isType(kind, type)) throw new Error("invalid type");
   const before = cursor === undefined ? undefined : decodeCursor(cursor);
   if (cursor !== undefined && before === undefined) throw new Error("invalid cursor");
   const s = SOURCE[kind];
   // No email in list rows (PII); the message is cut to an excerpt.
   const { rows } = await getPool().query(
     `select id::text, type, status, left(message, 160) as excerpt, created_at${s.extra} from ${s.view}
-     where ($1::text is null or status = $1) and ($2::bigint is null or id < $2::bigint)
+     where ($1::text is null or status = $1) and ($2::bigint is null or id < $2::bigint) and ($3::text is null or type = $3)
      order by id desc limit ${PAGE_SIZE + 1}`,
-    [status ?? null, before ?? null],
+    [status ?? null, before ?? null, type ?? null],
   );
   const page = rows.slice(0, PAGE_SIZE);
   return { rows: page, nextCursor: rows.length > PAGE_SIZE ? encodeCursor(page[page.length - 1].id) : undefined };

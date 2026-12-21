@@ -13,9 +13,9 @@ export function RefreshButton({ source, period }: { source: "ga" | "gsc"; period
     if (res?.ok || res?.status === 502) router.refresh();
   }
   return (
-    <span className="text-xs">
-      <button type="button" onClick={go} className="rounded border border-line px-2 py-1 hover:border-blue">Actualiser</button>
-      {msg && <span role="status" className="ml-2 text-muted">{msg}</span>}
+    <span className="text-sm font-normal">
+      <button type="button" onClick={go} className="btn min-h-8 px-2.5 text-xs">Actualiser</button>
+      {msg && <span role="status" className="ml-2 text-xs text-muted">{msg}</span>}
     </span>
   );
 }
