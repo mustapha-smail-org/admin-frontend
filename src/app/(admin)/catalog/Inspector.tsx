@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { categoryOf, problemReasons, type CatalogDetail } from "@/lib/catalog-types";
 import { DONE, eventAction, pinUntil, type EventAction } from "@/lib/event-action";
@@ -30,6 +30,9 @@ export function Inspector({ id, onClose, onChanged }: { id: string; onClose: () 
   const [day, setDay] = useState(() => isoDay(new Date(Date.now() + 7 * 86_400_000)));
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
+  const noteRef = useRef<HTMLInputElement>(null);
+  // Opening the hide form moves focus to its reason field.
+  useEffect(() => { if (form === "hide") noteRef.current?.focus(); }, [form]);
   const [range] = useState(() => ({ min: isoDay(new Date()), max: isoDay(new Date(Date.now() + 89 * 86_400_000)) }));
 
   useEffect(() => {
@@ -96,8 +99,8 @@ export function Inspector({ id, onClose, onChanged }: { id: string; onClose: () 
           {form === "hide" && (
             <form onSubmit={(e) => { e.preventDefault(); if (note.trim()) void run("hide", { note: note.trim() }); }} className="flex flex-col gap-2 rounded-lg border border-line-strong p-3">
               <label htmlFor="hide-note" className="text-sm">Pourquoi le masquer ? <span className="text-muted">(gardé au journal)</span></label>
-              <input id="hide-note" autoFocus required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Annulé par l'organisateur" className="fld" />
-              <button disabled={busy || !note.trim()} className="btn btn-primary self-start">Masquer du site</button>
+              <input id="hide-note" ref={noteRef} required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Annulé par l'organisateur" className="fld" />
+              <button type="submit" disabled={busy || !note.trim()} className="btn btn-primary self-start">Masquer du site</button>
             </form>
           )}
           {form === "pin" && (
@@ -107,7 +110,7 @@ export function Inspector({ id, onClose, onChanged }: { id: string; onClose: () 
                 onChange={(e) => setDay(e.target.value)} className="fld" aria-describedby="pin-hint" />
               <p id="pin-hint" className={`m-0 text-xs ${until ? "text-muted" : "text-alert"}`}>{until ? "90 jours au plus." : "Choisissez une date dans les 90 prochains jours."}</p>
               {!d.has_image && <p className="m-0 text-xs text-amber">Sans image, il ne pourra pas être l&apos;événement à la une de l&apos;accueil.</p>}
-              <button disabled={busy || !until} className="btn btn-primary self-start">Épingler</button>
+              <button type="submit" disabled={busy || !until} className="btn btn-primary self-start">Épingler</button>
             </form>
           )}
 

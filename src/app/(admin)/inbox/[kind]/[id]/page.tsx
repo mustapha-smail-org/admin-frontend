@@ -5,6 +5,7 @@ import { isId, isKind, TYPE_LABEL } from "@/lib/inbox-types";
 import { STATUS_LABEL } from "../../labels";
 import { EventActions } from "./EventActions";
 import { StatusForm } from "./StatusForm";
+import { publicSite } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function InboxItemPage({ params }: { params: Promise<{ kind
   if (!isKind(kind) || !isId(id)) notFound();
   const item = await getItem(kind, id);
   if (!item) notFound();
-  const site = process.env.PUBLIC_SITE_URL?.replace(/\/+$/, "");
+  const site = publicSite();
   const publicUrl = site && item.event_slug ? `${site}/events/${encodeURIComponent(item.event_slug)}` : undefined;
 
   return (
