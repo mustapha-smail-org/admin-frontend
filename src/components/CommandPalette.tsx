@@ -56,8 +56,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center bg-[rgba(2,8,18,.65)] px-3 pt-[72px]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label="Palette de commandes" className="w-full max-w-[620px] overflow-hidden rounded-[14px] border border-[#2A4870] bg-[#0B2240] shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-start justify-center px-3 pt-[72px]">
+      {/* Backdrop: clicking outside closes; Échap does the same from the keyboard. */}
+      <button type="button" tabIndex={-1} aria-label="Fermer la palette" onClick={onClose} className="absolute inset-0 cursor-default bg-[rgba(2,8,18,.65)]" />
+      <div role="dialog" aria-modal="true" aria-label="Palette de commandes" className="relative w-full max-w-[620px] overflow-hidden rounded-[14px] border border-[#2A4870] bg-[#0B2240] shadow-2xl">
         <div className="flex items-center gap-2.5 border-b border-line-strong px-3.5 py-3">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="text-muted"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input autoFocus aria-label="Commande ou événement" aria-controls="palette-list" aria-activedescendant={items[active] ? `cmd-${active}` : undefined}

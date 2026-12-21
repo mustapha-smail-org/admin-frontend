@@ -40,7 +40,7 @@ function FilmStrip() {
       </figcaption>
       <div role="img" aria-label={`${recorded} contrôles enregistrés sur 24 h, dont ${red} avec au moins une alerte`} className="flex h-[72px] items-end gap-px sm:gap-0.5">
         {list.map((s, i) => (
-          <span key={i} title={`${timeFmt.format(new Date(s.at))}${s.red.length ? ` : ${s.red.join(", ")}` : ""}`} className="bar flex-1 rounded-sm"
+          <span key={s.at} title={`${timeFmt.format(new Date(s.at))}${s.red.length ? ` : ${s.red.join(", ")}` : ""}`} className="bar flex-1 rounded-sm"
             style={{ height: s.status === "red" ? 72 : s.status === "green" ? 36 + ((i * 7) % 11) : s.status === "unknown" ? 20 : 6, background: SLOT_COLOR[s.status], animationDelay: `${i * 6}ms` }} />
         ))}
       </div>
@@ -60,7 +60,7 @@ function Runs({ runs, job, metric, title }: { runs?: JobRun[]; job: JobRun["job"
       <p className="mb-1.5 flex justify-between text-[13px]"><span>{title}</span><span className="text-muted">{last.status === "FAILED" ? "échec" : `${nf.format(vals[vals.length - 1])}`}, {shortFmt.format(new Date(last.started_at))}</span></p>
       <div role="img" aria-label={`${title} : ${mine.length} derniers passages, ${mine.filter((r) => r.status === "FAILED").length} en échec`} className="flex h-10 items-end gap-1">
         {mine.map((r, i) => (
-          <span key={i} title={`${shortFmt.format(new Date(r.started_at))} : ${r.status === "FAILED" ? "échec" : vals[i]}`} className="flex-1 rounded-[3px]"
+          <span key={String(r.started_at)} title={`${shortFmt.format(new Date(r.started_at))} : ${r.status === "FAILED" ? "échec" : vals[i]}`} className="flex-1 rounded-[3px]"
             style={{ height: Math.max(6, Math.round((vals[i] / max) * 40)), background: r.status === "FAILED" ? "var(--red)" : "var(--blue)" }} />
         ))}
       </div>
@@ -73,8 +73,8 @@ function Journal({ items }: { items?: Activity[] }) {
   if (!items.length) return <p className="text-sm text-muted">Rien pour l&apos;instant.</p>;
   return (
     <ol className="m-0 list-none p-0">
-      {items.map((a, i) => (
-        <li key={i} className="flex gap-3 border-b border-[#10294A] py-2">
+      {items.map((a) => (
+        <li key={`${String(a.at)}|${a.text}`} className="flex gap-3 border-b border-[#10294A] py-2">
           <span className="w-[86px] shrink-0 pt-px text-xs text-muted">{shortFmt.format(new Date(a.at))}</span>
           <span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: TONE[a.tone] }} />
           <span className="min-w-0 text-[#C9D2DE]">{a.text}</span>

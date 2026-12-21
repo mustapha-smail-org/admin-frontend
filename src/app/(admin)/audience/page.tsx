@@ -64,7 +64,7 @@ function Table({ head, rows }: { head: string[]; rows: (string | number)[][] }) 
         <tbody>
           {rows.map((r) => (
             <tr key={String(r[0])} className="border-t border-[#10294A]">
-              {r.map((c, i) => <td key={i} className={`px-3 py-2 ${i ? "text-right text-muted" : "max-w-[320px] truncate"}`}>{typeof c === "number" ? nf.format(c) : c}</td>)}
+              {r.map((c, i) => <td key={head[i]} className={`px-3 py-2 ${i ? "text-right text-muted" : "max-w-[320px] truncate"}`}>{typeof c === "number" ? nf.format(c) : c}</td>)}
             </tr>
           ))}
         </tbody>
