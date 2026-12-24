@@ -12,7 +12,7 @@ export type Metric = {
   presets: Record<Preset, Limits>;
 };
 // fixed: safety rules without a threshold, in plain words.
-export type CheckDef = { key: string; label: string; href: string; fixed?: string; metrics: Metric[] };
+export type CheckDef = { key: string; label: string; href: string; fixed?: string; help?: string; metrics: Metric[] };
 
 const metric = (
   key: string, label: string, unit: string, bad: Metric["bad"], [min, max, step]: [number, number, number],
@@ -20,7 +20,8 @@ const metric = (
 ): Metric => ({ key, label, unit, bad, min, max, step, presets: { Souple: soft, Équilibré: balanced, Strict: strict } });
 
 export const CHECK_DEFS: CheckDef[] = [
-  { key: "publicApi", label: "API publique", href: "/connections", fixed: "Critique si le site ne répond pas ou renvoie une erreur.", metrics: [
+  { key: "publicApi", label: "API publique", href: "/alerts?check=publicApi", fixed: "Critique si le site ne répond pas ou renvoie une erreur.",
+    help: "Quelques erreurs pendant un déploiement sont normales. Si elles reviennent sans déploiement, regardez le contrôle Base de données, puis les journaux de catalog-service.", metrics: [
     metric("success", "Requêtes réussies", "%", "low", [80, 100, 0.5], [92, 85], [95, 90], [99, 97]),
     metric("response", "Temps de réponse", "s", "high", [0, 8, 0.5], [3, 6], [2, 5], [1, 3]),
   ] },
@@ -65,7 +66,8 @@ export type ChecksSettings = {
 export const DEFAULT_CHECKS: ChecksSettings = { confirm: 2, off: [], limits: {} };
 
 // values: measured numbers by metric key. fail: a fixed rule is broken. unknown: nothing to judge.
-export type Reading = { values: Record<string, number>; fail?: string; unknown?: string; detail?: string };
+// facts: what lies behind the numbers, shown when the check is opened.
+export type Reading = { values: Record<string, number>; fail?: string; unknown?: string; detail?: string; facts?: [label: string, value: string][] };
 export type Judged = { key: string; label: string; level: Level; value: string; detail?: string; bad: string[] };
 
 export const limitsOf = (s: ChecksSettings, check: string, m: Metric): Limits => s.limits[check]?.[m.key] ?? m.presets.Équilibré;
