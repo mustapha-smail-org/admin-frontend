@@ -14,12 +14,14 @@ export function Dialog({ title, onClose, children, kind = "", bare, style }: {
     const first = d?.querySelector<HTMLElement>("[data-first]") ?? d?.querySelector<HTMLElement>("[data-body] :is(input, select, button)");
     first?.focus();
     first?.scrollIntoView({ block: "center" });
-    return () => d?.close();
+    // The dialog's own box is fully covered by its content, so a click on it is a click on the backdrop.
+    const onBackdrop = (e: MouseEvent) => { if (e.target === d) d?.close(); };
+    d?.addEventListener("click", onBackdrop);
+    return () => { d?.removeEventListener("click", onBackdrop); d?.close(); };
   }, []);
   return (
-    // The dialog's own box is fully covered by its content, so a click on it is a click on the backdrop.
     <dialog ref={ref} aria-label={title} className={`layer ${kind}`} style={style}
-      onClose={() => ref.current?.open === false && onClose()} onClick={(e) => e.target === e.currentTarget && onClose()}>
+      onClose={() => ref.current?.open === false && onClose()}>
       {bare ? <div data-body>{children}</div> : (
         <div>
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
