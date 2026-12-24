@@ -11,7 +11,11 @@ describe("activity", () => {
   it("describesAdminActionsInFrench", () => {
     expect(auditText(audit("set_event_hidden", "e1", { hidden: true, note: "annulé" }, "Bal swing")).text).toBe("Masqué « Bal swing » : annulé");
     expect(auditText(audit("set_event_hidden", "e1", { hidden: false }, null)).text).toBe("Remis en ligne « e1 »");
-    expect(auditText(audit("set_alert_state", "mapTiles", { from: "green", to: "red" }))).toMatchObject({ tone: "bad", text: "Fonds de carte passe au rouge" });
+    expect(auditText(audit("set_alert_state", "mapTiles", { from: "green", to: "red" }))).toMatchObject({ tone: "bad", text: "Fonds de carte : critique" });
+    expect(auditText(audit("set_alert_state", "server:warn", { to: "red" })).text).toBe("Serveur : à surveiller");
+    expect(auditText(audit("set_alert_state", "rule:a1", { to: "red" })).text).toBe("Alerte perso : déclenchée");
+    expect(auditText(audit("set_alert_state", "server", { to: "green" })).text).toBe("Serveur : retour à la normale");
+    expect(auditText(audit("set_runtime_config", "admin.checks", { from: "{}", to: "{}" })).text).toBe("Seuils des contrôles modifiés");
     expect(auditText(audit("set_report_status", "7", { status: "RESOLVED" })).text).toBe("Signalement #7 : résolu");
     expect(auditText(audit("set_runtime_config", "enrichment.interval", { from: "PT5M", to: "PT10M" })).text).toBe("Réglage enrichment.interval : PT5M → PT10M");
   });

@@ -1,5 +1,6 @@
+import type { Reading } from "@/lib/check-defs";
 import { lastRun, runtimeConfig, type JobRun } from "@/lib/ops";
-import type { Check } from ".";
+import { fr, percent, type Check } from "./shared";
 
 const pacificDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
 // The counter resets at Pacific midnight; an older run says nothing about today.
@@ -13,15 +14,12 @@ export function quotaExhausted(run: JobRun): boolean {
 
 export const quotaCheck: Check = {
   key: "quota",
-  label: "Quota Gemini",
-  rule: "moins de 90 % du budget quotidien utilisé",
-  async run() {
+  async run(): Promise<Reading> {
     const [run, budgetValue] = await Promise.all([lastRun("ENRICHMENT"), runtimeConfig("enrichment.daily-budget")]);
     const budget = Number(budgetValue) > 0 ? Number(budgetValue) : 400;
     const left = run?.counts.calls_left_today;
-    if (!run || left == null) return { status: "unknown", value: "indisponible" };
+    if (!run || left == null) return { values: {}, unknown: "indisponible" };
     const used = today(run) ? budget - Number(left) : 0;
-    if (quotaExhausted(run)) return { status: "red", value: `${used}/${budget}`, detail: "quota du jour épuisé" };
-    return { status: used < 0.9 * budget ? "green" : "red", value: `${used}/${budget}` };
+    return { values: { used: quotaExhausted(run) ? 100 : percent(used, budget) }, detail: `${fr(used)} appels sur ${fr(budget)}` };
   },
 };

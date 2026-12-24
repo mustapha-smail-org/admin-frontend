@@ -1,54 +1,53 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Dialog } from "@/components/Dialog";
+import { EventPhoto } from "@/components/EventPhoto";
+import { Icon } from "@/components/Icon";
+import { Empty, IconButton, Tabs } from "@/components/ui";
+import { useEventActions } from "@/components/useEventActions";
+import { useStored } from "@/components/useStored";
+import { isEventId, isTab, type CatalogCounts, type CatalogRow, type Tab } from "@/lib/catalog-types";
 import { latestFetcher } from "@/lib/latest";
-import { categoryOf, isEventId, isTab, problemReasons, TABS, type CatalogCounts, type CatalogRow, type Tab } from "@/lib/catalog-types";
 import { HomePreview } from "./HomePreview";
-import { Inspector } from "./Inspector";
+import { Inspector, type Form } from "./Inspector";
+import { EventState, pinnedNow, when } from "./labels";
 
 // One instance of this screen at a time, so one fetcher: a newer request aborts the older one.
 const load = latestFetcher();
 
 type Page = { rows: CatalogRow[]; nextCursor?: string; counts?: CatalogCounts };
 type View = Tab | "home";
-const TAB_LABEL: Record<View, string> = { problems: "Problèmes", unenriched: "Non enrichis", pinned: "Épinglés", hidden: "Masqués", all: "Tous", home: "Accueil du site" };
-const EMPTY: Record<Tab, string> = {
-  problems: "Aucun problème. Le catalogue est propre.", unenriched: "Tout est enrichi.", pinned: "Aucun événement épinglé. Épinglez-en un depuis sa fiche.",
-  hidden: "Aucun événement masqué.", all: "Aucun événement.",
+const LABEL: [View, string][] = [["problems", "À corriger"], ["all", "Tous"], ["pinned", "Épinglés"], ["hidden", "Masqués"], ["unenriched", "Non enrichis"], ["home", "Accueil du site"]];
+const EMPTY: Record<Tab, [string, string]> = {
+  problems: ["Rien à corriger", "Toutes les fiches en ligne ont une image, un lieu et des horaires valides."],
+  unenriched: ["Tout est enrichi", "Gemini a lu tous les événements en ligne."],
+  pinned: ["Aucun événement épinglé", "Épinglez-en un depuis sa fiche pour le faire passer devant sur le site."],
+  hidden: ["Aucun événement masqué", "Un événement masqué disparaît du site et se retrouve ici."],
+  all: ["Aucun événement", "Le prochain import de paris.fr remplira le catalogue."],
 };
-const dateFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const when = (d: string | null) => (d ? dateFmt.format(new Date(d)) : "date inconnue");
-const pinnedNow = (r: CatalogRow) => !!r.pinned_until && new Date(r.pinned_until) > new Date();
-
-function Badges({ r }: { r: CatalogRow }) {
-  const first = problemReasons(r).filter((p) => !p.text.startsWith("Masqué"))[0];
-  return (
-    <span className="flex flex-wrap gap-1.5 text-xs">
-      {r.hidden && <span className="rounded bg-[#3A1822] px-1.5 py-0.5 text-alert">masqué</span>}
-      {pinnedNow(r) && <span className="rounded bg-[#102F57] px-1.5 py-0.5 text-[#8FB8F5]">épinglé</span>}
-      {first && <span className={first.bad ? "text-alert" : "text-amber"}>{first.text}</span>}
-    </span>
-  );
-}
+const nf = new Intl.NumberFormat("fr-FR");
 
 export function CatalogList() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const initialTab = params.get("tab");
-  const [tab, setTab] = useState<View>(isTab(initialTab) || initialTab === "home" ? initialTab : "problems");
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const pathname = usePathname(), params = useSearchParams();
+  const tabParam = params.get("tab"), eventParam = params.get("event");
+  const tab: View = isTab(tabParam) || tabParam === "home" ? tabParam : "problems";
+  const open = isEventId(eventParam) ? eventParam : undefined;
+
+  const [layout, setLayout] = useStored("catalog-view", "grid");
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<CatalogRow[]>([]);
   const [next, setNext] = useState<string>();
   const [counts, setCounts] = useState<CatalogCounts>();
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const eventParam = params.get("event");
-  const open = isEventId(eventParam) ? eventParam : undefined;
+  const [menu, setMenu] = useState<CatalogRow>();
+  const [form, setForm] = useState<Form>();
+  const [version, setVersion] = useState(0);
+  const q = search.trim().length >= 2 ? search.trim() : "";
 
-  const fetchPage = useCallback(async (t: Tab, q: string, cursor?: string) => {
-    const p = new URLSearchParams({ tab: t, ...(q.trim().length >= 2 && { q: q.trim() }), ...(cursor && { cursor }) });
+  const fetchPage = useCallback(async (cursor?: string) => {
+    const p = new URLSearchParams({ tab: tab === "home" ? "problems" : tab, ...(q && { q }), ...(cursor && { cursor }) });
     try {
       const page = await load<Page>(`/api/catalog?${p}`);
       if (!page) return; // superseded
@@ -59,106 +58,89 @@ export function CatalogList() {
     } catch {
       setState("error");
     }
-  }, []);
+  }, [tab, q]);
 
-  // The URL holds the tab and the open event, so the palette and links can land here.
-  const go = useCallback((t: View, event?: string) => {
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fetchPage sets state after its await, never synchronously
+  useEffect(() => { void fetchPage(); }, [fetchPage]);
+
+  // The URL holds the tab and the open event, so links and the palette can land here.
+  // History API: nothing on the server depends on them, so no server round trip.
+  const go = (t: View, event?: string, f?: Form) => {
+    setForm(f);
     const p = new URLSearchParams({ ...(t !== "problems" && { tab: t }), ...(event && { event }) });
-    router.replace(p.size ? `${pathname}?${p}` : pathname, { scroll: false });
-  }, [router, pathname]);
-
-  const reset = (t: View, q: string) => {
-    setTab(t); setSearch(q);
-    if (t === "home") return go(t, open);
-    setState("loading"); setRows([]); setNext(undefined);
-    void fetchPage(t, q);
-    go(t, open);
+    window.history.replaceState(null, "", p.size ? `${pathname}?${p}` : pathname);
   };
+  const reload = (t: View) => { if (t !== tab) { setState("loading"); setRows([]); setNext(undefined); } go(t); };
+  const changed = () => { setVersion((v) => v + 1); void fetchPage(); };
+  const { run } = useEventActions(changed);
 
-  useEffect(() => {
-    // First page on mount only; fetchPage sets state after its await, never synchronously.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchPage(tab === "home" ? "problems" : tab, "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const refresh = () => tab !== "home" && void fetchPage(tab, search);
-  const openEvent = (id: string) => go(tab, id);
+  const act = (f: () => void) => () => { setMenu(undefined); f(); };
 
   return (
-    <div className="flex items-start gap-6">
-      <div className={`min-w-0 flex-1 flex-col gap-4 ${open ? "hidden md:flex" : "flex"}`}>
-        <div role="tablist" aria-label="Filtres du catalogue" className="-mx-4 flex gap-1 overflow-x-auto [scrollbar-width:none] border-b border-line px-4 md:mx-0 md:px-0">
-          {([...TABS, "home"] as View[]).map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} onClick={() => reset(t, search)}
-              className={`min-h-11 shrink-0 border-b-2 px-3 text-sm ${tab === t ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink"}`}>
-              {TAB_LABEL[t]}{counts && t !== "home" ? <span className="ml-1.5 text-xs text-muted">{counts[t]}</span> : null}
-            </button>
-          ))}
-        </div>
-
-        {tab === "home" ? <HomePreview onOpen={openEvent} /> : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="min-w-0 flex-1">
-                <span className="sr-only">Rechercher un événement</span>
-                <input type="search" value={search} placeholder="Titre ou lieu, 2 lettres minimum" onChange={(e) => reset(tab, e.target.value)} className="fld w-full max-w-md" />
-              </label>
-              <div role="group" aria-label="Affichage" className="flex overflow-hidden rounded-lg border border-line-strong">
-                {(["grid", "list"] as const).map((l) => (
-                  <button key={l} aria-pressed={layout === l} onClick={() => setLayout(l)} className={`min-h-10 px-3 text-sm ${layout === l ? "bg-[#163459] text-ink" : "text-muted"}`}>
-                    {l === "grid" ? "Grille" : "Liste"}
-                  </button>
-                ))}
-              </div>
+    <>
+      <Tabs label="Filtre" current={tab} onChange={reload}
+        tabs={LABEL.map(([k, text]) => [k, <>{text}{counts && k !== "home" && <span className="ms-1.5 text-[13px] text-muted">{nf.format(counts[k])}</span>}</>])} />
+      <div className={open ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]" : ""}>
+        {tab === "home" ? <HomePreview onOpen={(id) => go("home", id)} version={version} /> : (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-2">
+              <input type="search" className="fld max-w-[420px] flex-1" placeholder="Titre ou lieu, 2 lettres au moins" aria-label="Chercher un événement" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <span className="hidden flex-1 sm:block" />
+              <IconButton icon="grid" label="Vue en grille" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")} />
+              <IconButton icon="list" label="Vue en liste" aria-pressed={layout === "list"} onClick={() => setLayout("list")} />
             </div>
 
-            {state === "error" && <p role="alert" className="text-alert">Chargement impossible. Vérifiez le contrôle « Base de données » dans la vue d&apos;ensemble.</p>}
-            {state === "loading" && <p className="text-muted">Chargement…</p>}
-            {state === "ready" && rows.length === 0 && <p className="text-muted">{search.trim().length >= 2 ? `Rien pour « ${search.trim()} ».` : EMPTY[tab]}</p>}
+            {state === "loading" && <div role="status" aria-label="Chargement" className="cards">{["a", "b", "c", "d", "e", "f", "g", "h"].map((k) => <div key={k} className="skeleton h-56" />)}</div>}
+            {state === "error" && (
+              <Empty icon="crit" title="Le catalogue n’a pas pu se charger" text="La base de données n’a pas répondu. Rien n’est perdu, le site public n’est pas touché.">
+                <button type="button" className="btn btn-primary" onClick={() => { setState("loading"); void fetchPage(); }}><Icon name="refresh" />Réessayer</button>
+              </Empty>
+            )}
+            {state === "ready" && !rows.length && (q
+              ? <Empty icon="search" title={`Rien pour « ${q} »`} text="Vérifiez l’orthographe, ou cherchez dans tout le catalogue.">{tab !== "all" && <button type="button" className="btn" onClick={() => reload("all")}>Chercher partout</button>}</Empty>
+              : <Empty icon="check" title={EMPTY[tab][0]} text={EMPTY[tab][1]}>{tab !== "all" && <button type="button" className="btn" onClick={() => reload("all")}>Voir tous les événements</button>}</Empty>)}
 
-            {layout === "grid" ? (
-              <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
-                {rows.map((r) => {
-                  const cat = categoryOf(r.norm_categories);
-                  return (
-                    <li key={r.id}>
-                      <button onClick={() => openEvent(r.id)} aria-current={open === r.id ? "true" : undefined}
-                        className={`flex h-full w-full flex-col overflow-hidden rounded-xl border text-left hover:border-blue ${open === r.id ? "border-blue" : "border-line"} ${r.hidden ? "opacity-60" : ""}`}>
-                        <span className="flex h-20 items-end px-3 pb-2 text-xs text-[#C9D2DE]" style={{ background: `linear-gradient(160deg, ${cat.color}, #06162B)` }}>{cat.label}</span>
-                        <span className="flex flex-1 flex-col gap-1 bg-card p-3">
-                          <span className="line-clamp-2 font-medium text-ink">{r.title}</span>
-                          <span className="truncate text-xs text-muted">{r.venue_name ?? "Lieu inconnu"}, {when(r.start_date)}</span>
-                          <Badges r={r} />
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <ul className="m-0 list-none overflow-hidden rounded-xl border border-line p-0">
+            {state === "ready" && rows.length > 0 && (layout === "list" ? (
+              <ul className="list">
                 {rows.map((r) => (
-                  <li key={r.id} className="border-t border-[#10294A] first:border-t-0">
-                    <button onClick={() => openEvent(r.id)} aria-current={open === r.id ? "true" : undefined}
-                      className={`flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left hover:bg-surface-2 ${open === r.id ? "bg-surface-2" : ""}`}>
-                      <span aria-hidden="true" className="h-8 w-1.5 shrink-0 rounded-full" style={{ background: categoryOf(r.norm_categories).color }} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-ink">{r.title}</span>
-                        <span className="block truncate text-xs text-muted">{r.venue_name ?? "Lieu inconnu"}, {when(r.start_date)}</span>
-                      </span>
-                      <span className="hidden max-w-[40%] sm:block"><Badges r={r} /></span>
+                  <li key={r.id} className={`flex items-center pe-2 ${r.id === open ? "bg-up" : ""}`}>
+                    <button type="button" className="item item-link" onClick={() => go(tab, r.id)}>
+                      <span className="flex-1"><span className="block truncate">{r.title}</span><span className="block truncate text-[13px] text-muted">{r.venue_name ?? "Lieu inconnu"}, {when(r.start_date)}</span><EventState r={r} /></span>
                     </button>
+                    <IconButton icon="more" label={`Actions pour ${r.title}`} className="btn-quiet" aria-haspopup="dialog" onClick={() => setMenu(r)} />
                   </li>
                 ))}
               </ul>
-            )}
-
-            {next && <button onClick={() => void fetchPage(tab, search, next)} className="btn self-start">Afficher les 50 suivants</button>}
-          </>
+            ) : (
+              <ul className="cards">
+                {rows.map((r) => (
+                  <li key={r.id} className="event" data-open={r.id === open}>
+                    <button type="button" className="block w-full" onClick={() => go(tab, r.id)}>
+                      <span className={`photo ${r.hidden ? "opacity-50" : ""}`}><EventPhoto src={r.image_url} /></span>
+                      <span className="block p-3"><strong className="line-clamp-2 leading-snug font-semibold">{r.title}</strong><span className="mb-1.5 mt-0.5 block truncate text-[13px] text-muted">{when(r.start_date)}</span><EventState r={r} /></span>
+                    </button>
+                    <IconButton icon="more" label={`Actions pour ${r.title}`} className="absolute end-2 top-2" aria-haspopup="dialog" onClick={() => setMenu(r)} />
+                  </li>
+                ))}
+              </ul>
+            ))}
+            {state === "ready" && next && <button type="button" className="btn self-start" onClick={() => void fetchPage(next)}>Afficher les 50 suivants</button>}
+          </div>
         )}
+        {open && <Inspector key={`${open}:${form ?? ""}`} id={open} initialForm={form} version={version} onClose={() => go(tab)} onChanged={changed} />}
       </div>
-      {open && <Inspector key={open} id={open} onClose={() => go(tab)} onChanged={refresh} />}
-    </div>
+      {menu && (
+        <Dialog title={menu.title} onClose={() => setMenu(undefined)}>
+          <button type="button" className="menu-item" onClick={act(() => go(tab, menu.id))}><Icon name="eye" />Ouvrir la fiche</button>
+          {menu.hidden
+            ? <button type="button" className="menu-item" onClick={act(() => void run(menu.id, "unhide", undefined, ["hide", { note: menu.override_note || "Remasqué" }]))}><Icon name="eye" />Remettre en ligne</button>
+            : <button type="button" className="menu-item" onClick={act(() => go(tab, menu.id, "hide"))}><Icon name="eyeoff" />Masquer…</button>}
+          {pinnedNow(menu)
+            ? <button type="button" className="menu-item" onClick={act(() => void run(menu.id, "unpin", undefined, ["pin", { until: menu.pinned_until! }]))}><Icon name="pin" />Désépingler</button>
+            : <button type="button" className="menu-item" onClick={act(() => go(tab, menu.id, "pin"))}><Icon name="pin" />Épingler…</button>}
+          <button type="button" className="menu-item" onClick={act(() => void run(menu.id, "reenrich"))}><Icon name="spark" />Relancer la lecture par Gemini</button>
+        </Dialog>
+      )}
+    </>
   );
 }

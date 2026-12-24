@@ -79,6 +79,19 @@ export async function alertStates(): Promise<AlertState[]> {
   return (await getPool().query("select check_key, status, since, last_notified_at, muted_until from admin_api.alert_state_v")).rows;
 }
 
-// A red check that nobody muted: drives the red dot in the navigation.
-export const hasActiveAlert = (states: Pick<AlertState, "status" | "muted_until">[], now = Date.now()) =>
-  states.some((s) => s.status === "red" && !(s.muted_until && new Date(s.muted_until).getTime() > now));
+// Critical alerts nobody muted: the badge in the navigation. "x:warn" and "event:x" rows are bookkeeping.
+export const activeAlerts = (states: Pick<AlertState, "check_key" | "status" | "muted_until">[], now = Date.now()) =>
+  states.filter((s) => s.status === "red" && !/:warn$|^event:/.test(s.check_key) && !(s.muted_until && new Date(s.muted_until).getTime() > now)).length;
+
+export type NewMessage = { id: string; type: string; event_title: string | null };
+export async function newMessages(kind: "report" | "feedback", since: Date): Promise<NewMessage[]> {
+  const { rows } = await getPool().query(
+    `select id::text, type, ${kind === "report" ? "event_title" : "null as event_title"} from admin_api.${kind === "report" ? "reports_v" : "feedback_v"}
+     where created_at > $1 order by id desc limit 50`, [since]);
+  return rows;
+}
+
+export async function openReportCount(): Promise<number> {
+  const { rows: [r] } = await getPool().query("select count(*)::int as n from admin_api.reports_v where status = 'OPEN'");
+  return r.n;
+}

@@ -1,19 +1,17 @@
+import type { Reading } from "@/lib/check-defs";
 import { lastRun } from "@/lib/ops";
-import { ageHours, fr, type Check } from ".";
+import { ageHours, fr, type Check } from "./shared";
 
 export const importCheck: Check = {
   key: "import",
-  label: "Import",
-  rule: "dernier import réussi il y a moins de 26 h, au moins 1 événement publié",
-  async run() {
+  async run(): Promise<Reading> {
     const run = await lastRun("INGESTION", "SUCCESS");
-    if (!run) return { status: "red", value: "aucun import réussi" };
+    if (!run) return { values: {}, fail: "aucun import réussi" };
     const published = Number(run.counts.published ?? 0);
-    const age = ageHours(run.finished_at ?? run.started_at);
     return {
-      status: age < 26 && published > 0 ? "green" : "red",
-      value: `${fr(published)} publiés`,
-      detail: `dernier succès il y a ${Math.floor(age)} h`,
+      values: { age: Math.floor(ageHours(run.finished_at ?? run.started_at)) },
+      fail: published > 0 ? undefined : "0 événement publié",
+      detail: `${fr(published)} publiés`,
     };
   },
 };

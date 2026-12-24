@@ -35,57 +35,40 @@ describe("probe", () => {
 });
 
 describe("publicApiCheck", () => {
-  it("without gateway metrics: green on a fast 200, red on 500, red when unreachable", async () => {
+  it("measuresTheAnswerAndFailsOnErrors", async () => {
     vi.stubEnv("PUBLIC_SITE_URL", "https://panamespot.fr");
     vi.stubEnv("GATEWAY_METRICS_URL", "");
     stubFetch(() => new Response("[]"));
     const ok = await publicApiCheck.run();
-    expect(ok.status).toBe("green");
-    expect(ok.detail).toBe("métriques passerelle indisponibles");
+    expect(ok).toMatchObject({ values: { response: expect.any(Number) }, detail: "métriques passerelle indisponibles" });
+    expect(ok.fail).toBeUndefined();
     stubFetch(() => new Response("boom", { status: 500 }));
-    expect((await publicApiCheck.run()).status).toBe("red");
+    expect((await publicApiCheck.run()).fail).toBe("HTTP 500");
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("refused"); }));
-    expect((await publicApiCheck.run()).value).toMatch(/^injoignable en/);
+    expect((await publicApiCheck.run()).fail).toBe("injoignable");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("slow", "TimeoutError"); }));
+    expect((await publicApiCheck.run()).values).toEqual({ response: 10 });
   });
 
-  it("red when the probe takes 2 s or more", async () => {
-    vi.stubEnv("PUBLIC_SITE_URL", "https://panamespot.fr");
-    vi.stubEnv("GATEWAY_METRICS_URL", "");
-    vi.useFakeTimers();
-    stubFetch(() => new Promise<Response>((r) => setTimeout(() => r(new Response("[]")), 2_100)));
-    const pending = publicApiCheck.run();
-    await vi.advanceTimersByTimeAsync(2_100);
-    expect((await pending).status).toBe("red");
-  });
-
-  it("gateway deltas: first reading has no baseline, then 5xx rate and 429 drive the status", async () => {
+  it("gatewayDeltasGiveASuccessRate", async () => {
     vi.stubEnv("PUBLIC_SITE_URL", "https://panamespot.fr");
     vi.stubEnv("GATEWAY_METRICS_URL", "http://gw/metrics");
     let body = metrics(1000);
     stubFetch(() => new Response("[]"), () => new Response(body));
-    expect((await publicApiCheck.run()).detail).toBe("métriques passerelle indisponibles");
+    expect((await publicApiCheck.run()).detail).toBe("métriques passerelle indisponibles"); // no baseline yet
 
-    body = metrics(1100); // +100 requests, none failing
-    const ok = await publicApiCheck.run();
-    expect(ok.status).toBe("green");
-    expect(ok.value).toBe("100.0 % ok");
+    body = metrics(1010, 1); // too few requests to judge
+    expect((await publicApiCheck.run()).values.success).toBeUndefined();
 
-    body = metrics(1200, 5); // 5 of 200 new requests failed: 2.5 %
-    expect((await publicApiCheck.run()).status).toBe("red");
+    body = metrics(1200, 5, 40); // 5 failures of 200; rate limiting is not a failure
+    const r = await publicApiCheck.run();
+    expect(r.values.success).toBe(97.5);
+    expect(r.detail).toContain("40 réponses 429");
 
     body = metrics(50); // counter went backwards: gateway restarted, history dropped
     expect((await publicApiCheck.run()).detail).toBe("métriques passerelle indisponibles");
 
-    body = metrics(150, 0, 2);
-    const limited = await publicApiCheck.run();
-    expect(limited.status).toBe("red");
-    expect(limited.detail).toContain("2 réponses 429");
-  });
-
-  it("gateway metrics endpoint failing falls back to the probe alone", async () => {
-    vi.stubEnv("PUBLIC_SITE_URL", "https://panamespot.fr");
-    vi.stubEnv("GATEWAY_METRICS_URL", "http://gw/metrics");
     stubFetch(() => new Response("[]"), () => new Response("nope", { status: 500 }));
-    expect((await publicApiCheck.run()).status).toBe("green");
+    expect((await publicApiCheck.run()).fail).toBeUndefined();
   });
 });

@@ -12,51 +12,21 @@ const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
 afterEach(() => catalogHealth.mockReset());
 
 describe("freshnessCheck", () => {
-  it("green when recent and catalog is populated", async () => {
+  it("measuresAgeAndFailsOnANearlyEmptyCatalog", async () => {
     catalogHealth.mockResolvedValue({ ...H, newest_source_update: hoursAgo(5) });
-    const r = await freshnessCheck.run();
-    expect(r.status).toBe("green");
-    expect(r.value).toBe("il y a 5 h");
-  });
-
-  it("red at 48 h or more", async () => {
-    catalogHealth.mockResolvedValue({ ...H, newest_source_update: hoursAgo(49) });
-    expect((await freshnessCheck.run()).status).toBe("red");
-  });
-
-  it("red when the catalog is nearly empty", async () => {
-    catalogHealth.mockResolvedValue({ ...H, live_events: 1000, newest_source_update: hoursAgo(1) });
-    expect((await freshnessCheck.run()).status).toBe("red");
-  });
-
-  it("red when there has never been an update", async () => {
+    expect(await freshnessCheck.run()).toEqual({ values: { age: 5, live: 2000 }, detail: expect.stringMatching(/2.000 événements/) });
+    catalogHealth.mockResolvedValue({ ...H, live_events: 1000 });
+    expect((await freshnessCheck.run()).fail).toMatch(/1.000 événements/);
     catalogHealth.mockResolvedValue({ ...H, newest_source_update: null });
-    expect(await freshnessCheck.run()).toEqual({ status: "red", value: "aucune mise à jour" });
+    expect((await freshnessCheck.run()).fail).toBe("aucune mise à jour");
   });
 });
 
 describe("dataQualityCheck", () => {
-  it("green when clean", async () => {
-    catalogHealth.mockResolvedValue(H);
-    expect((await dataQualityCheck.run()).status).toBe("green");
-  });
-
-  it("red on any inverted display time", async () => {
-    catalogHealth.mockResolvedValue({ ...H, inverted_display_times: 1 });
-    const r = await dataQualityCheck.run();
-    expect(r.status).toBe("red");
-    expect(r.value).toBe("1 problèmes");
-  });
-
-  it("coordinates threshold: 4% ok, 5% red", async () => {
-    catalogHealth.mockResolvedValue({ ...H, live_no_coords: 80 });
-    expect((await dataQualityCheck.run()).status).toBe("green");
-    catalogHealth.mockResolvedValue({ ...H, live_no_coords: 100 });
-    expect((await dataQualityCheck.run()).status).toBe("red");
-  });
-
-  it("empty catalog does not divide by zero", async () => {
+  it("countsInvertedTimesAndMissingCoordinates", async () => {
+    catalogHealth.mockResolvedValue({ ...H, inverted_display_times: 1, live_no_coords: 100 });
+    expect((await dataQualityCheck.run()).values).toEqual({ inverted: 1, noCoords: 5 });
     catalogHealth.mockResolvedValue({ ...H, live_events: 0 });
-    expect((await dataQualityCheck.run()).status).toBe("green");
+    expect((await dataQualityCheck.run()).values.noCoords).toBe(0);
   });
 });

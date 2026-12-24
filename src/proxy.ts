@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isRevoked } from "@/lib/revocation";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
 export const config = { matcher: ["/((?!_next/static).*)"] };
@@ -11,19 +12,17 @@ function noindex(res: NextResponse): NextResponse {
   return res;
 }
 
-export function proxy(request: NextRequest): NextResponse {
+export async function proxy(request: NextRequest): Promise<NextResponse> {
   const allowedOrigin = process.env.ADMIN_ORIGIN ?? "https://admin.panamespot.fr";
   if (!SAFE_METHODS.has(request.method) && request.headers.get("origin") !== allowedOrigin) {
     return noindex(NextResponse.json({ error: "forbidden" }, { status: 403 }));
   }
 
   const { pathname } = request.nextUrl;
-  const authed = verifySessionToken(
-    request.cookies.get(SESSION_COOKIE)?.value,
-    process.env.SESSION_SECRET ?? "",
-    process.env.SESSION_GENERATION ?? "",
-  );
-  if (authed || PUBLIC_PATHS.has(pathname)) return noindex(NextResponse.next());
+  if (PUBLIC_PATHS.has(pathname)) return noindex(NextResponse.next());
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const authed = verifySessionToken(token, process.env.SESSION_SECRET ?? "", process.env.SESSION_GENERATION ?? "") && !(await isRevoked(token));
+  if (authed) return noindex(NextResponse.next());
 
   if (pathname.startsWith("/api/")) return noindex(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
   return noindex(NextResponse.redirect(new URL("/login", request.url)));

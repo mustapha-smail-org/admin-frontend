@@ -1,14 +1,23 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/db", () => ({ getPool: () => ({ query: vi.fn() }) }));
-const { hasActiveAlert } = await import("@/lib/ops");
+const query = vi.fn(async (sql: string, params?: unknown[]) => { void sql; void params; return { rows: [{ n: 2 }] }; });
+vi.mock("@/lib/db", () => ({ getPool: () => ({ query }) }));
+const { activeAlerts, newMessages, openReportCount } = await import("@/lib/ops");
 
 describe("ops", () => {
-  it("mutedRedChecksDoNotLightTheNavDot", () => {
+  it("badgeCountsUnmutedCriticalAlertsOnly", () => {
     const now = Date.parse("2026-12-21T10:00:00Z");
-    expect(hasActiveAlert([{ status: "green", muted_until: null }], now)).toBe(false);
-    expect(hasActiveAlert([{ status: "red", muted_until: null }], now)).toBe(true);
-    expect(hasActiveAlert([{ status: "red", muted_until: new Date(now + 60_000) }], now)).toBe(false);
-    expect(hasActiveAlert([{ status: "red", muted_until: new Date(now - 60_000) }], now)).toBe(true);
+    const s = (check_key: string, status: string, mutedFor?: number) => ({ check_key, status, muted_until: mutedFor === undefined ? null : new Date(now + mutedFor) });
+    expect(activeAlerts([s("import", "green"), s("import:warn", "red"), s("event:report", "red")], now)).toBe(0);
+    expect(activeAlerts([s("import", "red"), s("rule:a", "red"), s("server", "red", 60_000), s("quota", "red", -60_000)], now)).toBe(3);
+  });
+
+  it("newMessagesReadTheRightView", async () => {
+    const since = new Date(0);
+    await newMessages("report", since);
+    expect(query.mock.calls[0][0]).toMatch(/event_title from admin_api\.reports_v/);
+    await newMessages("feedback", since);
+    expect(query.mock.calls[1][0]).toMatch(/null as event_title from admin_api\.feedback_v/);
+    expect(await openReportCount()).toBe(2);
   });
 });

@@ -1,161 +1,159 @@
 import Link from "next/link";
-import { LineChart } from "@/components/charts/LineChart";
-import { parsePeriod } from "@/lib/audience-cache";
+import { Empty, PageHead, Section } from "@/components/ui";
+import type { Cached } from "@/lib/audience-cache";
 import { withTimeout } from "@/lib/checks";
-import { getGaSummary } from "@/lib/ga";
-import { endedPagesWithImpressions, getGscSummary } from "@/lib/gsc";
-import { RefreshButton } from "./RefreshButton";
+import { getGaSummary, type GaSummary } from "@/lib/ga";
+import { endedPagesWithImpressions, getGscSummary, type GscSummary } from "@/lib/gsc";
+import { addDays, detailOf, GSC_DELAY, paris, parseRange, presetFor, previous, published, shortDay, spanText, toPoints, type Range, type Sample } from "@/lib/range";
+import { REASON_TEXT, reasonOf } from "@/lib/source-error";
+import { Chart } from "./Chart";
+import { CompareSwitch, RangeBar } from "./RangeBar";
 
 export const dynamic = "force-dynamic";
 
-const nf = new Intl.NumberFormat("fr-FR");
-const dayFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short" });
+type Query = { p?: string; from?: string; to?: string; tab?: string; cmp?: string };
+const nf = new Intl.NumberFormat("fr-FR"), one = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const atFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "short", timeStyle: "short" });
-const ok = <T,>(r: PromiseSettledResult<T>) => (r.status === "fulfilled" ? r.value : undefined);
+const dayFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "short", year: "numeric" });
+const mmss = (s: number) => `${Math.floor(s / 60)} min ${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const NAMES: Record<string, string> = { "(direct)": "Accès direct", "(not set)": "Inconnu", "/": "Accueil", mobile: "Téléphone", desktop: "Ordinateur", tablet: "Tablette", "smart tv": "Télévision" };
 
-// Change vs the previous period of the same length.
-const delta = (cur: number, prev: number) => (prev ? `${cur >= prev ? "+" : "−"}${Math.abs(Math.round(((cur - prev) / prev) * 100))} % vs période précédente` : undefined);
-const mmss = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")} s`;
-
-function Stat({ label, value, change }: { label: string; value?: string; change?: string }) {
-  const down = change?.startsWith("−");
+function Stat({ label, value, now, before }: { label: string; value: string; now?: number; before?: number }) {
+  const change = now !== undefined && before ? Math.round(((now - before) / before) * 100) : undefined;
   return (
-    <div className="bg-surface p-4">
-      <p className="disp m-0 text-[26px] font-semibold leading-none">{value ?? "–"}</p>
-      <p className="mt-1.5 text-xs text-muted">{label}</p>
-      {value && change && <p className={`mt-1 text-xs ${down ? "text-amber" : "text-green"}`}>{change}</p>}
+    <div>
+      <b>{value}</b><span className="text-[13px] text-muted">{label}</span>
+      {change !== undefined && <span className={`ms-2 text-[13px] ${change < 0 ? "text-warn" : "text-ok"}`}>{change > 0 ? "+" : change < 0 ? "−" : ""}{Math.abs(change)} %</span>}
     </div>
   );
 }
 
-function Stats({ children }: { children: React.ReactNode }) {
-  return <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3">{children}</div>;
-}
-
-function StaleNote({ c }: { c?: { at: number; stale: boolean } }) {
-  return c?.stale ? <p className="m-0 text-xs text-amber">Données du {atFmt.format(new Date(c.at))}, la source n&apos;a pas répondu depuis.</p> : null;
-}
-
-// Horizontal bars: the share of the top value, count on the right.
-function List({ title, rows }: { title: string; rows?: { key: string; value: number }[] }) {
-  const max = Math.max(1, ...(rows ?? []).map((r) => r.value));
+function Shares({ rows }: { rows: { key: string; value: number }[] }) {
+  if (!rows.length) return <p className="text-muted">Rien sur cette période.</p>;
+  const max = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <div className="min-w-0">
-      <h3 className="h2 mb-2">{title}</h3>
-      {rows ? (
-        <ol className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
-          {rows.map((r) => (
-            <li key={r.key} className="relative flex justify-between gap-3 overflow-hidden rounded px-2 py-1">
-              <span aria-hidden="true" className="absolute inset-y-0 left-0 bg-[#10294A]" style={{ width: `${(r.value / max) * 100}%` }} />
-              <span className="relative truncate">{r.key}</span><span className="relative text-muted">{nf.format(r.value)}</span>
-            </li>
-          ))}
-        </ol>
-      ) : <p className="text-sm text-muted">indisponible</p>}
-    </div>
+    <ul className="flex flex-col gap-1">
+      {rows.map((r) => (
+        <li key={r.key} className="share"><i style={{ width: `${(r.value / max) * 100}%` }} /><span className="truncate">{NAMES[r.key] ?? r.key}</span><span className="text-muted">{nf.format(r.value)}</span></li>
+      ))}
+    </ul>
   );
 }
 
-function Table({ head, rows }: { head: string[]; rows: (string | number)[][] }) {
+function Curve({ unit, range, series, today, compare, daily }: { unit: string; range: Range; series: Sample[]; today: string; compare: boolean; daily?: boolean }) {
+  const auto = detailOf(range), detail = daily && auto === "hour" ? "day" : auto; // Search Console has no hours
+  const per = { hour: "par heure", day: "par jour", week: "par jour, en moyenne sur la semaine" }[detail];
   return (
-    <div className="overflow-x-auto rounded-xl border border-line">
-      <table className="w-full border-collapse text-sm">
-        <thead><tr className="text-left text-xs text-muted">{head.map((h, i) => <th key={h} className={`px-3 py-2 font-normal ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={String(r[0])} className="border-t border-[#10294A]">
-              {r.map((c, i) => <td key={head[i]} className={`px-3 py-2 ${i ? "text-right text-muted" : "max-w-[320px] truncate"}`}>{typeof c === "number" ? nf.format(c) : c}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <figure className="panel flex flex-col gap-2">
+      <figcaption className="flex flex-wrap items-center justify-between gap-3">
+        <h2>{unit} {per}</h2>
+        <span className="flex items-center gap-3 text-[13px]">Comparer <CompareSwitch on={compare} /></span>
+      </figcaption>
+      <Chart points={toPoints(series, detail)} unit={`${unit} ${per}`} live={range.to === today && detail === "day"} compare={compare}
+        range={presetFor(range, today)?.label ?? spanText(range)} before={spanText(previous(range)) + (range.from === today ? ", à la même heure" : "")} />
+    </figure>
   );
 }
 
-export default async function AudiencePage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
-  const period = parsePeriod((await searchParams).period);
-  const [gaR, gscR, endedR] = await Promise.allSettled([
-    withTimeout(getGaSummary(period)), withTimeout(getGscSummary(period)), withTimeout(endedPagesWithImpressions(period)),
+const Stale = ({ c }: { c: Cached<unknown> }) => (c.stale ? <div className="notice" role="status">La source ne répond plus. Chiffres du {atFmt.format(c.at)}.</div> : null);
+
+function Failed({ name, source, error }: { name: string; source: string; error: unknown }) {
+  const reason = reasonOf(error);
+  return (
+    <Empty icon="plug" title={`${name} ne donne pas ses chiffres`} text={`${REASON_TEXT[reason]}. ${reason === "down" || reason === "quota" ? "Réessayez dans quelques minutes." : "Les étapes de réparation sont dans Connexions."}`}>
+      <Link href={`/connections?fix=${source}`} className="btn btn-primary">Voir la connexion</Link>
+    </Empty>
+  );
+}
+
+type View = { range: Range; today: string; compare: boolean };
+
+async function Visits({ range, today, compare }: View) {
+  const r = await withTimeout(getGaSummary(range), 8_000).catch((error: unknown) => ({ error }));
+  if ("error" in r) return <Failed name="Google Analytics" source="ga" error={r.error} />;
+  const ga: GaSummary = r.value, prev = compare ? ga.prev : undefined;
+  if (!ga.users && !ga.views) {
+    return <Empty icon="chart" title="Pas encore de visites sur cette période" text="Google Analytics est connecté mais n’a rien compté. Essayez une période plus longue."><Link href="/audience?p=90" className="btn btn-primary">Voir 90 jours</Link></Empty>;
+  }
+  return (
+    <>
+      <Stale c={r} />
+      <div className="kpis">
+        <Stat label="visiteurs" value={nf.format(ga.users)} now={ga.users} before={prev?.users} />
+        <Stat label="pages vues" value={nf.format(ga.views)} now={ga.views} before={prev?.views} />
+        <Stat label="sessions" value={nf.format(ga.sessions)} now={ga.sessions} before={prev?.sessions} />
+        <Stat label="engagement moyen" value={mmss(ga.engagementSec)} />
+      </div>
+      <Curve unit="Visiteurs" range={range} series={ga.series} today={today} compare={compare} />
+      <div className="grid gap-8 lg:grid-cols-2">
+        <Section id="sources" title="D’où ils viennent"><Shares rows={ga.sources.map((s) => ({ key: s.key, value: s.sessions }))} /></Section>
+        <Section id="pages" title="Pages les plus vues"><Shares rows={ga.pages.map((s) => ({ key: s.key, value: s.views }))} /></Section>
+        <Section id="devices" title="Appareils"><Shares rows={ga.devices.map((s) => ({ key: s.key, value: s.sessions }))} /></Section>
+      </div>
+    </>
+  );
+}
+
+const path = (url: string) => { try { return decodeURIComponent(new URL(url).pathname); } catch { return url; } };
+
+async function Search({ range: asked, today, compare }: View) {
+  const range = published(asked, today), last = addDays(today, -GSC_DELAY);
+  if (!range) {
+    return <Empty icon="clock" title="Google n’a pas encore ces chiffres" text={`Search Console publie avec environ 2 jours de retard. Les derniers disponibles sont ceux du ${shortDay(last).replace(/\.$/, "")}.`}><Link href="/audience?p=7&tab=gsc" className="btn btn-primary">Voir les 7 derniers jours</Link></Empty>;
+  }
+  const [r, ended] = await Promise.all([
+    withTimeout(getGscSummary(range), 8_000).catch((error: unknown) => ({ error })), withTimeout(endedPagesWithImpressions(range), 8_000).catch(() => undefined),
   ]);
-  const gaC = ok(gaR), gscC = ok(gscR), ended = ok(endedR);
-  const ga = gaC?.value, gsc = gscC?.value;
-
+  if ("error" in r) return <Failed name="Search Console" source="gsc" error={r.error} />;
+  const g: GscSummary = r.value, prev = compare ? g.prev : undefined;
   return (
-    <section aria-labelledby="aud-h" className="flex max-w-[1180px] flex-col gap-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 id="aud-h" className="h1 m-0">Audience</h1>
-          <p className="mt-1.5 text-muted">Visites (Google Analytics) et recherche Google (Search Console).</p>
-        </div>
-        <nav aria-label="Période" className="flex overflow-hidden rounded-lg border border-line-strong">
-          {([7, 28, 90] as const).map((p) => (
-            <Link key={p} href={`/audience?period=${p}`} aria-current={p === period ? "page" : undefined}
-              className={`flex min-h-10 items-center px-3.5 text-sm ${p === period ? "bg-[#163459] text-ink" : "text-muted hover:text-ink"}`}>{p} jours</Link>
-          ))}
-        </nav>
-      </header>
+    <>
+      <Stale c={r} />
+      {range.to !== asked.to && <p className="text-[13px] text-muted">Google publie avec 2 jours de retard : chiffres jusqu’au {shortDay(range.to).replace(/\.$/, "")}.</p>}
+      <div className="kpis">
+        <Stat label="clics" value={nf.format(g.clicks)} now={g.clicks} before={prev?.clicks} />
+        <Stat label="impressions" value={nf.format(g.impressions)} now={g.impressions} before={prev?.impressions} />
+        <Stat label="taux de clic" value={`${one.format(g.ctr * 100)} %`} />
+        <Stat label="position moyenne" value={g.impressions ? one.format(g.position) : "–"} />
+      </div>
+      <Curve unit="Clics" range={range} daily series={g.series} today={today} compare={compare} />
+      <div className="grid gap-8 lg:grid-cols-2">
+        <Section id="queries" title="Ce qu’ils cherchent"><Shares rows={g.queries.map((q) => ({ key: q.key, value: q.clicks }))} /></Section>
+        <Section id="gpages" title="Pages trouvées sur Google"><Shares rows={g.pages.slice(0, 10).map((p) => ({ key: path(p.key), value: p.clicks }))} /></Section>
+      </div>
+      <Section id="ended" title="Événements terminés encore montrés par Google">
+        {!ended && <p className="text-muted">Le catalogue n’a pas répondu.</p>}
+        {ended?.length === 0 && <p className="text-muted">Aucun sur cette période.</p>}
+        {!!ended?.length && (
+          <ul className="list">
+            {ended.map((e) => (
+              <li key={e.slug} className="item">
+                <span className="flex-1 truncate">{e.title}</span>
+                <span className="hidden text-[13px] text-muted sm:inline">{e.end_date ? `fini le ${dayFmt.format(new Date(e.end_date))}` : "date inconnue"}</span>
+                <span className="whitespace-nowrap">{nf.format(e.impressions)} vues</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+    </>
+  );
+}
 
-      <section aria-labelledby="ga-h" className="flex flex-col gap-4">
-        <h2 id="ga-h" className="flex flex-wrap items-center gap-3 text-lg font-semibold">Visites <RefreshButton source="ga" period={period} /></h2>
-        <StaleNote c={gaC} />
-        {!ga && <p className="m-0 text-alert">Google Analytics ne répond pas. Vérifiez le compte de service dans les variables d&apos;environnement.</p>}
-        <Stats>
-          <Stat label="visiteurs" value={ga && nf.format(ga.users)} change={ga && delta(ga.users, ga.prev.users)} />
-          <Stat label="sessions" value={ga && nf.format(ga.sessions)} change={ga && delta(ga.sessions, ga.prev.sessions)} />
-          <Stat label="pages vues" value={ga && nf.format(ga.views)} change={ga && delta(ga.views, ga.prev.views)} />
-          <Stat label="nouveaux visiteurs" value={ga && nf.format(ga.newUsers)} />
-          <Stat label="visiteurs qui reviennent" value={ga && nf.format(Math.max(0, ga.users - ga.newUsers))} />
-          <Stat label="engagement moyen" value={ga && mmss(ga.engagementSec)} />
-        </Stats>
-        {ga && (
-          <figure className="m-0 rounded-xl border border-line bg-[#04101F] p-4">
-            <figcaption className="mb-2 text-sm text-fg">Visiteurs par jour</figcaption>
-            <LineChart label="Visiteurs par jour" points={ga.days.map((d) => ({ label: d.date, value: d.users }))} />
-          </figure>
-        )}
-        {ga && (
-          <div className="grid gap-6 md:grid-cols-3">
-            <List title="D'où ils viennent" rows={ga.sources.map((s) => ({ key: s.key, value: s.sessions }))} />
-            <List title="Appareils" rows={ga.devices.map((s) => ({ key: s.key, value: s.sessions }))} />
-            <List title="Pages les plus vues" rows={ga.pages.map((s) => ({ key: s.key, value: s.views }))} />
-          </div>
-        )}
-      </section>
-
-      <section aria-labelledby="gsc-h" className="flex flex-col gap-4">
-        <h2 id="gsc-h" className="flex flex-wrap items-center gap-3 text-lg font-semibold">Recherche Google <RefreshButton source="gsc" period={period} /></h2>
-        <StaleNote c={gscC} />
-        <p className="m-0 text-xs text-muted">Search Console a environ 2 jours de retard.</p>
-        <Stats>
-          <Stat label="clics" value={gsc && nf.format(gsc.clicks)} change={gsc && delta(gsc.clicks, gsc.prev.clicks)} />
-          <Stat label="impressions" value={gsc && nf.format(gsc.impressions)} change={gsc && delta(gsc.impressions, gsc.prev.impressions)} />
-          <Stat label="taux de clic" value={gsc && `${(gsc.ctr * 100).toFixed(1).replace(".", ",")} %`} />
-          <Stat label="position moyenne" value={gsc && gsc.position.toFixed(1).replace(".", ",")} />
-        </Stats>
-        {gsc && (
-          <figure className="m-0 rounded-xl border border-line bg-[#04101F] p-4">
-            <figcaption className="mb-2 text-sm text-fg">Clics par jour</figcaption>
-            <LineChart label="Clics par jour" points={gsc.days.map((d) => ({ label: d.date, value: d.clicks }))} />
-          </figure>
-        )}
-        <div className="grid gap-6 md:grid-cols-2">
-          <List title="Ce qu'ils cherchent" rows={gsc?.queries.map((q) => ({ key: q.key, value: q.clicks }))} />
-          <div className="min-w-0">
-            <h3 className="h2 mb-2">Pages les plus vues sur Google</h3>
-            {gsc ? <Table head={["Page", "Impressions", "Clics"]} rows={gsc.pages.slice(0, 10).map((p) => [p.key, p.impressions, p.clicks])} /> : <p className="text-sm text-muted">indisponible</p>}
-          </div>
-        </div>
-        <div>
-          <h3 className="h2 mb-1">Événements terminés encore montrés par Google</h3>
-          <p className="mb-2 mt-0 text-xs text-muted">Ces pages déçoivent les visiteurs qui arrivent après la date.</p>
-          {ended ? (
-            ended.length
-              ? <Table head={["Événement", "Fin", "Impressions", "Clics"]} rows={ended.map((e) => [e.title, e.end_date ? dayFmt.format(new Date(e.end_date)) : "–", e.impressions, e.clicks])} />
-              : <p className="text-sm text-muted">Aucun. Google ne montre plus d&apos;événement terminé.</p>
-          ) : <p className="text-sm text-muted">indisponible</p>}
-        </div>
-      </section>
-    </section>
+export default async function AudiencePage({ searchParams }: { searchParams: Promise<Query> }) {
+  const q = await searchParams, today = paris().date;
+  const range = parseRange(q, today), gsc = q.tab === "gsc", compare = q.cmp !== "0";
+  const href = (tab: boolean) => `/audience?${new URLSearchParams({ ...(q.p && { p: q.p }), ...(q.from && q.to && { from: q.from, to: q.to }), ...(tab && { tab: "gsc" }), ...(!compare && { cmp: "0" }) })}`;
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHead title="Audience" text={`${spanText(range)}, heure de Paris`}>
+        <RangeBar range={range} today={today} compare={compare} source={gsc ? "gsc" : "ga"} />
+      </PageHead>
+      <nav aria-label="Source" className="tabs">
+        <Link href={href(false)} aria-current={gsc ? undefined : "page"}>Visites</Link>
+        <Link href={href(true)} aria-current={gsc ? "page" : undefined}>Recherche Google</Link>
+      </nav>
+      {await (gsc ? Search : Visits)({ range, today, compare })}
+    </div>
   );
 }

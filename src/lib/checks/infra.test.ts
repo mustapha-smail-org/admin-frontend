@@ -14,26 +14,17 @@ const MB = 1024 * 1024;
 afterEach(() => { vi.unstubAllEnvs(); query.mockReset(); });
 
 describe("infra checks", () => {
-  it("databaseRedNearStorageOrConnectionLimit", async () => {
-    query.mockResolvedValue({ rows: [{ bytes: 312 * MB, conns: 7, max_conns: 20 }] });
-    expect(await databaseCheck.run()).toMatchObject({ status: "green", value: expect.stringMatching(/^312 Mo sur 1\s024 Mo$/) });
-    query.mockResolvedValue({ rows: [{ bytes: 900 * MB, conns: 7, max_conns: 20 }] });
-    expect((await databaseCheck.run()).status).toBe("red");
-    query.mockResolvedValue({ rows: [{ bytes: 10 * MB, conns: 16, max_conns: 20 }] });
-    expect((await databaseCheck.run()).status).toBe("red");
+  it("databaseMeasuresStorageAndConnections", async () => {
+    query.mockResolvedValue({ rows: [{ bytes: 512 * MB, conns: 7, max_conns: 20 }] });
+    const r = await databaseCheck.run();
+    expect(r.values).toEqual({ storage: 50, connections: 35 });
+    expect(r.detail).toMatch(/^512 Mo sur 1\s024, 7 connexions sur 20$/);
     vi.stubEnv("DB_STORAGE_LIMIT_MB", "5120");
-    query.mockResolvedValue({ rows: [{ bytes: 900 * MB, conns: 1, max_conns: 20 }] });
-    expect(await databaseCheck.run()).toMatchObject({ status: "green", value: expect.stringMatching(/^900 Mo sur 5\s120 Mo$/) });
+    expect((await databaseCheck.run()).values.storage).toBe(10);
   });
 
-  it("serverRedOnFullDiskOrLowMemory", async () => {
+  it("serverMeasuresDiskAndMemory", async () => {
     statfs.mockResolvedValue({ blocks: 100, bavail: 39 });
-    mem.free = 4;
-    expect(await serverCheck.run()).toMatchObject({ status: "green", detail: expect.stringMatching(/charge 0,4 sur 2 processeurs$/) });
-    statfs.mockResolvedValue({ blocks: 100, bavail: 10 });
-    expect((await serverCheck.run()).status).toBe("red");
-    statfs.mockResolvedValue({ blocks: 100, bavail: 50 });
-    mem.free = 0.5;
-    expect((await serverCheck.run()).status).toBe("red");
+    expect(await serverCheck.run()).toEqual({ values: { disk: 61, memory: 40 }, detail: "charge 0,4 sur 2 processeurs" });
   });
 });

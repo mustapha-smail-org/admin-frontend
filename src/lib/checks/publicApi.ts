@@ -1,6 +1,7 @@
-import { HOUR, pct, type Check } from ".";
+import type { Reading as CheckReading } from "@/lib/check-defs";
+import { HOUR, percent, type Check } from "./shared";
 
-// Our own site: a refused connection is a real outage (red); only a timeout stays unknown.
+// Our own site: a refused connection is a real outage, returned as status 0; a timeout is thrown.
 export async function probe(path: string, timeoutMs = 5_000): Promise<Response> {
   const base = process.env.PUBLIC_SITE_URL;
   if (!base) throw new Error("PUBLIC_SITE_URL is not set");
@@ -13,7 +14,8 @@ export async function probe(path: string, timeoutMs = 5_000): Promise<Response> 
 }
 
 type Reading = { at: number; total: number; s5xx: number; s429: number };
-let readings: Reading[] = [];
+// On globalThis: the checker and the pages load separate copies of this module.
+const store = globalThis as { __gateway?: Reading[] };
 
 function parse(text: string, at: number): Reading {
   const r = { at, total: 0, s5xx: 0, s429: 0 };
@@ -35,7 +37,8 @@ async function gatewayWindow(): Promise<Omit<Reading, "at"> | undefined> {
   const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
   if (!res.ok) return undefined;
   const cur = parse(await res.text(), Date.now());
-  if (readings.length && cur.total < readings[readings.length - 1].total) readings = []; // gateway restarted
+  let readings = (store.__gateway ??= []);
+  if (readings.length && cur.total < readings[readings.length - 1].total) readings = store.__gateway = []; // gateway restarted
   readings.push(cur);
   while (readings.length > 1 && readings[1].at <= cur.at - HOUR) readings.shift();
   const base = readings[0];
@@ -43,31 +46,29 @@ async function gatewayWindow(): Promise<Omit<Reading, "at"> | undefined> {
   return { total: cur.total - base.total, s5xx: cur.s5xx - base.s5xx, s429: cur.s429 - base.s429 };
 }
 
+const PROBE_MS = 10_000;
+const MIN_REQUESTS = 20; // below this, one failed request would look like an outage
+
 export const publicApiCheck: Check = {
   key: "publicApi",
-  label: "API publique",
-  rule: "réponse en moins de 2 s, moins de 1 % d’erreurs 5xx et aucune réponse 429 sur 1 h",
-  async run() {
+  async run(): Promise<CheckReading> {
     const started = Date.now();
     let res: Response;
     try {
-      res = await probe("/api/events?limit=1", 2_500);
+      res = await probe("/api/events?limit=1", PROBE_MS);
     } catch (err) {
-      if (err instanceof Error && err.name === "TimeoutError") return { status: "red", value: "> 2 s" };
+      if (err instanceof Error && err.name === "TimeoutError") return { values: { response: PROBE_MS / 1000 }, detail: "pas de réponse en 10 s" };
       throw err;
     }
     await res.body?.cancel();
-    const ms = Date.now() - started;
-    const probeOk = res.status === 200 && ms < 2_000;
+    const response = (Date.now() - started) / 1000;
+    if (res.status !== 200) return { values: {}, fail: res.status ? `HTTP ${res.status}` : "injoignable" };
     const gw = await gatewayWindow().catch(() => undefined);
-    if (!gw) {
-      return { status: probeOk ? "green" : "red", value: `${res.status || "injoignable"} en ${ms} ms`, detail: "métriques passerelle indisponibles" };
-    }
-    const errRate = gw.total ? gw.s5xx / gw.total : 0;
+    if (!gw) return { values: { response }, detail: "métriques passerelle indisponibles" };
+    if (gw.total < MIN_REQUESTS) return { values: { response }, detail: `${gw.total} requêtes sur 1 h, trop peu pour un taux` };
     return {
-      status: probeOk && errRate < 0.01 && gw.s429 === 0 ? "green" : "red",
-      value: `${pct(1 - errRate)} ok`,
-      detail: `sonde ${res.status || "injoignable"} en ${ms} ms · ${gw.s429} réponses 429 sur 1 h`,
+      values: { success: percent(gw.total - gw.s5xx, gw.total), response },
+      detail: `${gw.s5xx} erreurs et ${gw.s429} réponses 429 sur ${gw.total} requêtes`,
     };
   },
 };

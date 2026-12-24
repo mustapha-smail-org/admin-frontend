@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildGaConfig } from "@/lib/ga";
 
 const SA = JSON.stringify({ client_email: "sa@proj.iam.gserviceaccount.com", private_key: "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\n" });
@@ -44,44 +44,66 @@ afterEach(() => {
   vi.doUnmock("google-auth-library");
 });
 
+const WEEK = { from: "2026-12-18", to: "2026-12-24" };
+
 describe("getGaSummary", () => {
-  it("maps date_range_0/1 totals and the breakdown reports", async () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-12-24T10:45:00Z") }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("mapsTotalsBreakdownsAndFillsEmptyDays", async () => {
     const ga = await load(async () => ({ token: "tok" }));
     const fetchMock = vi.fn(async () => Response.json({ reports: [
-      { rows: [row(["date_range_1"], 5, 6, 7, 1, 50), row(["date_range_0"], 10, 20, 30, 4, 100)] },
-      { rows: [row(["20261219"], 3, 9)] },
+      { rows: [row(["date_range_1"], 5, 6, 7, 50), row(["date_range_0"], 10, 20, 30, 100)] },
+      { rows: [row(["20261219", "date_range_0"], 3), row(["20261212", "date_range_1"], 2)] },
       { rows: [row(["google"], 12)] },
       { rows: [row(["/events"], 40)] },
       { rows: [row(["mobile"], 15)] },
     ] }));
     vi.stubGlobal("fetch", fetchMock);
-    const { value } = await ga.getGaSummary(7);
+    const { value } = await ga.getGaSummary(WEEK);
     expect(value).toMatchObject({
-      users: 10, sessions: 20, views: 30, newUsers: 4, engagementSec: 10,
+      users: 10, sessions: 20, views: 30, engagementSec: 10,
       prev: { users: 5, sessions: 6, views: 7 },
-      days: [{ date: "20261219", users: 3, views: 9 }],
       sources: [{ key: "google", sessions: 12 }],
       pages: [{ key: "/events", views: 40 }],
       devices: [{ key: "mobile", sessions: 15 }],
     });
+    expect(value.series).toHaveLength(7);
+    expect(value.series[0]).toEqual({ at: "2026-12-18", value: 0, prev: 0 });
+    expect(value.series[1]).toEqual({ at: "2026-12-19", value: 3, prev: 2 });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toContain("properties/42:batchRunReports");
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer tok");
+    const [totals] = JSON.parse(String(init.body)).requests;
+    expect(totals.dateRanges).toEqual([{ startDate: "2026-12-18", endDate: "2026-12-24" }, { startDate: "2026-12-11", endDate: "2026-12-17" }]);
+    expect(totals.dimensionFilter).toBeUndefined();
   });
 
-  it("missing rows and reports become zeros and empty lists", async () => {
+  it("todayIsHourlyAndComparedAtTheSameHour", async () => {
+    const ga = await load(async () => ({ token: "tok" }));
+    const fetchMock = vi.fn(async () => Response.json({ reports: [{}, { rows: [row(["2026122409", "date_range_0"], 4), row(["2026122309", "date_range_1"], 6), row(["2026122320", "date_range_1"], 9)] }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { value } = await ga.getGaSummary({ from: "2026-12-24", to: "2026-12-24" });
+    expect(value.series).toHaveLength(12); // 0 h to 11 h, Paris
+    expect(value.series[9]).toEqual({ at: "2026-12-24T09", value: 4, prev: 6 });
+    const [totals, series] = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body)).requests;
+    expect(totals.dimensionFilter.filter.inListFilter.values.at(-1)).toBe("11");
+    expect(series.dimensions).toEqual([{ name: "dateHour" }]);
+  });
+
+  it("missingReportsBecomeZeros", async () => {
     const ga = await load(async () => ({ token: "tok" }));
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({})));
-    const { value } = await ga.getGaSummary(28);
-    expect(value).toMatchObject({ users: 0, sessions: 0, views: 0, newUsers: 0, engagementSec: 0, prev: { users: 0, sessions: 0, views: 0 }, days: [], sources: [], pages: [], devices: [] });
+    const { value } = await ga.getGaSummary(WEEK);
+    expect(value).toMatchObject({ users: 0, sessions: 0, views: 0, engagementSec: 0, prev: { users: 0, sessions: 0, views: 0 }, sources: [], pages: [], devices: [] });
   });
 
-  it("throws when auth returns no token or the API errors", async () => {
+  it("saysWhyItFailed", async () => {
     let ga = await load(async () => ({ token: null }));
-    await expect(ga.getGaSummary(90)).rejects.toThrow(/no access token/);
+    await expect(ga.getGaSummary(WEEK)).rejects.toMatchObject({ reason: "auth" });
     ga = await load(async () => ({ token: "tok" }));
     vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 403 })));
-    await expect(ga.getGaSummary(90)).rejects.toThrow("GA Data API 403");
+    await expect(ga.getGaSummary(WEEK)).rejects.toMatchObject({ message: "GA Data API 403", reason: "denied" });
   });
 });
 

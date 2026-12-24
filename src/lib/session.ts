@@ -30,3 +30,9 @@ export function verifySessionToken(token: string | undefined, secret: string, ge
     return false;
   }
 }
+
+/** When a token already verified above was issued, in ms. */
+export function sessionIssuedAt(token: string): number {
+  const { exp } = JSON.parse(Buffer.from(token.split(".")[0], "base64url").toString("utf8")) as { exp: number };
+  return (exp - SESSION_TTL_SECONDS) * 1000;
+}

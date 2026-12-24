@@ -20,5 +20,3 @@ export function validateConfig(key: string, type: ConfigType, value: string): st
 
 export const MUTE_HOURS = [1, 24, 168] as const;
 export type ConfigRow = { key: string; value: string; type: ConfigType; description: string | null; updated_by: string | null; updated_at: Date | null };
-export type AlertRow = { check_key: string; status: string; since: Date | null; muted_until: Date | null };
-export type AuditRow = { id: string; at: Date; actor: string; action: string; target: string | null; details: unknown };
