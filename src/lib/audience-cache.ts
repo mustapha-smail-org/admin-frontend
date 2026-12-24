@@ -1,12 +1,13 @@
-export type Period = 7 | 28 | 90;
+import type { Range } from "@/lib/range";
+
 export type Source = "ga" | "gsc";
 
-export const parsePeriod = (v: unknown): Period => (v === "7" || v === 7 ? 7 : v === "90" || v === 90 ? 90 : 28);
 export const isSource = (v: unknown): v is Source => v === "ga" || v === "gsc";
 
 const TTL = 60 * 60_000;
 const THROTTLE = 5 * 60_000;
 const FAIL_TTL = 60_000;
+const MAX_ENTRIES = 40; // any date range can be asked for
 // In-memory, per process (single container). Concurrent loads share one promise;
 // a failure is remembered for 60 s, and a stale value outlives a failed reload.
 type Entry = { at: number; value?: unknown; error?: unknown; failedAt?: number; stale?: boolean };
@@ -14,10 +15,16 @@ const cache = new Map<string, Entry>();
 const inflight = new Map<string, Promise<unknown>>();
 const lastRefresh = new Map<Source, number>();
 
+function put(key: string, e: Entry): void {
+  cache.delete(key);
+  cache.set(key, e);
+  for (const k of cache.keys()) if (cache.size > MAX_ENTRIES) cache.delete(k); else break;
+}
+
 export type Cached<T> = { value: T; at: number; stale: boolean };
 
-export function cached<T>(source: Source, period: Period, load: () => Promise<T>): Promise<Cached<T>> {
-  const key = `${source}:${period}`;
+export function cached<T>(source: Source, range: Range, load: () => Promise<T>): Promise<Cached<T>> {
+  const key = `${source}:${range.from}:${range.to}`;
   const e = cache.get(key);
   const now = Date.now();
   const old = (): Cached<T> => ({ value: e!.value as T, at: e!.at, stale: true });
@@ -28,10 +35,10 @@ export function cached<T>(source: Source, period: Period, load: () => Promise<T>
   const running = inflight.get(key);
   if (running) return running as Promise<Cached<T>>;
   const p = load()
-    .then((value) => { const at = Date.now(); cache.set(key, { at, value }); return { value, at, stale: false }; })
+    .then((value) => { const at = Date.now(); put(key, { at, value }); return { value, at, stale: false }; })
     .catch((error) => {
-      if (e && "value" in e) { cache.set(key, { ...e, failedAt: Date.now() }); return old(); }
-      cache.set(key, { at: Date.now(), error, failedAt: Date.now() });
+      if (e && "value" in e) { put(key, { ...e, failedAt: Date.now() }); return old(); }
+      put(key, { at: Date.now(), error, failedAt: Date.now() });
       throw error;
     })
     .finally(() => inflight.delete(key));

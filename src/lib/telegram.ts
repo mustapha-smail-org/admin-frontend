@@ -1,7 +1,8 @@
 // Fire-and-forget Telegram message. Never throws; never logs the bot token.
-export async function notify(text: string): Promise<boolean> {
+// chat "" is the server's own chat (TELEGRAM_CHAT_ID).
+export async function notify(text: string, chat = ""): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
+  const chatId = chat || process.env.TELEGRAM_CHAT_ID;
   if (!token || !chatId) {
     console.error("telegram: not configured");
     return false;

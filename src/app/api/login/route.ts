@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import { notifyLogin } from "@/lib/alerting";
 import { clientIp, verifyLogin } from "@/lib/auth";
 import { createSessionToken, SESSION_COOKIE, SESSION_TTL_SECONDS } from "@/lib/session";
-import { notify } from "@/lib/telegram";
 
 export async function POST(request: Request): Promise<Response> {
   const body = (await request.json().catch(() => null)) as { password?: unknown; totp?: unknown } | null;
@@ -24,6 +24,6 @@ export async function POST(request: Request): Promise<Response> {
     maxAge: SESSION_TTL_SECONDS,
   });
   const ua = (request.headers.get("user-agent") ?? "inconnu").slice(0, 200);
-  void notify(`Nouvelle connexion admin — IP ${ip} — ${ua}`);
+  void notifyLogin(`Nouvelle connexion admin — IP ${ip} — ${ua}`);
   return res;
 }

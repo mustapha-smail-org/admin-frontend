@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/login/route";
-import { notify } from "@/lib/telegram";
+import { notifyLogin as notify } from "@/lib/alerting";
 import { SESSION_COOKIE } from "@/lib/session";
 import { setTestEnv, TEST_PASSWORD, totpAt } from "@/test-env";
 
-vi.mock("@/lib/telegram", () => ({ notify: vi.fn(async () => {}) }));
+vi.mock("@/lib/alerting", () => ({ notifyLogin: vi.fn(async () => {}) }));
 
 beforeAll(setTestEnv);
 

@@ -1,35 +1,42 @@
-import type { CheckResult } from "@/lib/checks";
+import { worst, type ChecksSettings, type Level } from "@/lib/check-defs";
+import { judgeAll, type Readings } from "@/lib/checks";
 
-export type Light = "green" | "red" | "unknown";
-export type Tick = { at: number; status: Light; red: string[] };
-export type Slot = Light | "none";
+export type Tick = { at: number; readings: Readings };
+export type Slot = { at: number; level: Level | "none"; bad: string[] };
 
 const SLOT_MS = 15 * 60_000;
 export const SLOTS = 96; // 24 h of 15-min checks
 
-// shortcut: kept in memory, so a restart empties the strip; move to a table if it must survive deploys.
+// shortcut: kept in memory, so a restart empties it; move to a table if it must survive deploys.
 // On globalThis because instrumentation and route handlers load separate module copies.
 const store = globalThis as { __checkTicks?: Tick[] };
 
-export function recordTick(results: CheckResult[], at = Date.now()): void {
-  const red = results.filter((r) => r.status === "red").map((r) => r.label);
-  const status: Light = red.length ? "red" : results.some((r) => r.status === "unknown") ? "unknown" : "green";
+export function recordTick(readings: Readings, at = Date.now()): void {
   const ticks = (store.__checkTicks ??= []);
-  ticks.push({ at, status, red });
+  ticks.push({ at, readings });
   while (ticks.length && ticks[0].at < at - SLOTS * SLOT_MS) ticks.shift();
 }
 
 export const ticks = (): Tick[] => store.__checkTicks ?? [];
 
-// One slot per 15 min over the last 24 h, oldest first; the worst tick wins a slot.
-export function slots(list: Tick[] = ticks(), now = Date.now()): { status: Slot; red: string[]; at: number }[] {
+// The checker's last readings, unless it stopped running.
+export function latestTick(now = Date.now()): Tick | undefined {
+  const last = ticks().at(-1);
+  return last && now - last.at < 2 * SLOT_MS ? last : undefined;
+}
+
+// One slot per 15 min over the last 24 h, oldest first, judged with today's thresholds; the worst tick wins.
+export function slots(settings: ChecksSettings, list: Tick[] = ticks(), now = Date.now()): Slot[] {
   const start = now - SLOTS * SLOT_MS;
-  const out = Array.from({ length: SLOTS }, (_, i) => ({ status: "none" as Slot, red: [] as string[], at: start + (i + 1) * SLOT_MS }));
-  const rank: Record<Slot, number> = { none: 0, green: 1, unknown: 2, red: 3 };
+  const out: Slot[] = Array.from({ length: SLOTS }, (_, i) => ({ at: start + (i + 1) * SLOT_MS, level: "none", bad: [] }));
   for (const t of list) {
-    const i = Math.floor((t.at - start) / SLOT_MS);
+    const i = Math.floor((t.at - start) / SLOT_MS) - (t.at === now ? 1 : 0);
     if (i < 0 || i >= SLOTS) continue;
-    if (rank[t.status] >= rank[out[i].status]) out[i] = { status: t.status, red: t.red, at: out[i].at };
+    const results = judgeAll(t.readings, settings), prev = out[i].level;
+    const level = worst(results.map((r) => r.level));
+    if (prev === "none" || worst([prev, level]) === level) {
+      out[i] = { at: out[i].at, level, bad: results.filter((r) => r.level === "crit" || r.level === "warn").map((r) => r.label) };
+    }
   }
   return out;
 }

@@ -1,17 +1,15 @@
+import type { Reading } from "@/lib/check-defs";
 import { getPool } from "@/lib/db";
 import { catalogHealth } from "@/lib/ops";
-import { fr, type Check } from ".";
+import { fr, percent, type Check } from "./shared";
 import { probe } from "./publicApi";
 
 export const sitemapCheck: Check = {
   key: "sitemap",
-  label: "Sitemap",
-  rule: "réponse 200, au moins 80 % des événements en ligne, aucun événement terminé",
-  async run() {
+  async run(): Promise<Reading> {
     const res = await probe("/sitemap.xml");
-    if (!res.ok) return { status: "red", value: res.status ? `HTTP ${res.status}` : "injoignable" };
+    if (!res.ok) return { values: {}, fail: res.status ? `HTTP ${res.status}` : "injoignable" };
     const xml = await res.text();
-    const locs = xml.match(/<loc>/g)?.length ?? 0;
     const slugs = [...xml.matchAll(/\/events\/([^<]+)<\/loc>/g)].map((m) => {
       try { return decodeURIComponent(m[1]); } catch { return m[1]; }
     });
@@ -24,11 +22,9 @@ export const sitemapCheck: Check = {
         [slugs],
       ),
     ]);
-    const ok = locs >= 100 && slugs.length >= 0.8 * health.live_events && ended.n === 0;
     return {
-      status: ok ? "green" : "red",
-      value: `${fr(slugs.length)} / ${fr(health.live_events)}`,
-      detail: `${fr(locs)} URL · ${ended.n} terminés`,
+      values: { coverage: health.live_events ? Math.min(100, percent(slugs.length, health.live_events)) : 100, ended: ended.n },
+      detail: `${fr(slugs.length)} fiches pour ${fr(health.live_events)} événements en ligne`,
     };
   },
 };

@@ -3,109 +3,150 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { isActive, NAV, sequenceHref } from "@/lib/commands";
+import { isActive, MAIN, NAV, NAV_GROUPS, sequenceHref } from "@/lib/commands";
 import { CommandPalette } from "./CommandPalette";
+import { Dialog } from "./Dialog";
+import { Icon, Logo } from "./Icon";
 import { ToastProvider } from "./Toast";
+import { Tooltip } from "./Tooltip";
+import { IconButton } from "./ui";
+import { useActions } from "./useActions";
+import { useMedia, useStored } from "./useStored";
 
-const Pin = ({ size = 22 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-    <path fill="var(--red)" d="M12 2c-3.9 0-7 3.1-7 7 0 5 7 13 7 13s7-8 7-13c0-3.9-3.1-7-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" />
-  </svg>
-);
-const Icon = ({ d, size = 16 }: { d: string; size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
-);
-const Search = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-);
-
+type Badges = { alerts?: number; messages?: number; lastCheck?: string };
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
 
-export function AdminShell({ children, alert = false, openCount }: { children: React.ReactNode; alert?: boolean; openCount?: number }) {
+const SHORTCUTS: [string, string][] = [
+  ["Chercher ou agir", "⌘K"], ...NAV.map((n): [string, string] => [n.label, `G puis ${n.key.toUpperCase()}`]),
+  ["Choisir la période, dans Audience", "D"], ["Replier le menu", "B"], ["Fermer un panneau", "Échap"], ["Cette aide", "?"],
+];
+
+function Badge({ href, alerts, messages }: Badges & { href: string }) {
+  if (href === "/alerts" && alerts) return <span className="badge badge-red">{alerts}<span className="sr-only"> alertes critiques</span></span>;
+  if (href === "/inbox" && messages) return <span className="badge">{messages}<span className="sr-only"> messages ouverts</span></span>;
+  return null;
+}
+
+function NavGroup({ group, rail, pathname, badges }: { group: (typeof NAV_GROUPS)[number]; rail: boolean; pathname: string; badges: Badges }) {
+  const [state, setState] = useStored(`nav:${group.label}`, "open");
+  const open = rail || state === "open";
+  return (
+    <nav aria-label={group.label} className="flex flex-col gap-0.5">
+      {!rail && (
+        <button type="button" className="fold min-h-8 w-full px-2.5 text-[13px] text-muted hover:text-ink" aria-expanded={open} onClick={() => setState(open ? "shut" : "open")}>
+          <Icon name="down" className="chev" /><span className="flex-1">{group.label}</span>
+          {!open && group.items.map((n) => <Badge key={n.href} href={n.href} {...badges} />)}
+        </button>
+      )}
+      {open && group.items.map((n) => (
+        <Link key={n.href} href={n.href} className="nav-item" aria-current={isActive(pathname, n.href) ? "page" : undefined}
+          aria-label={rail ? n.label : undefined} data-tip={rail ? n.label : undefined} data-tip-side="right">
+          <Icon name={n.icon} /><span className="label flex-1">{n.label}</span><Badge href={n.href} {...badges} />
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function Shell({ children, ...badges }: Badges & { children: React.ReactNode }) {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
-  const [palette, setPalette] = useState(false);
+  const { checking, runChecks, logout } = useActions();
+  const [layer, setLayer] = useState<"palette" | "more" | "keys">();
+  const [choice, setChoice] = useStored("rail", "");
+  const narrow = useMedia("(max-width: 1100px)");
+  const rail = choice ? choice === "on" : narrow;
   const prevKey = useRef<string>(undefined);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); return; }
-      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setLayer((l) => (l === "palette" ? undefined : "palette"));
+        return;
+      }
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
       const href = sequenceHref(prevKey.current, e.key);
       prevKey.current = e.key.toLowerCase();
       if (href) { prevKey.current = undefined; router.push(href); }
+      else if (e.key === "?") setLayer("keys");
+      else if (e.key.toLowerCase() === "b") setChoice(rail ? "off" : "on");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
+  }, [router, rail, setChoice]);
 
-  async function logout() {
-    await fetch("/api/logout", { method: "POST" });
-    router.replace("/login");
-  }
-
-  const count = (href: string) => (href === "/inbox" && openCount ? String(openCount) : "");
-  const dot = (href: string) => href === "/" && alert;
-  const title = NAV.find((n) => isActive(pathname, n.href))?.label ?? "Paname Spot";
+  const close = () => setLayer(undefined);
+  const group = NAV_GROUPS.find((g) => g.items.some((n) => isActive(pathname, n.href)));
+  const page = NAV.find((n) => isActive(pathname, n.href));
+  const others = NAV.filter((n) => !MAIN.includes(n.href));
 
   return (
-    <ToastProvider>
-      <div className="flex min-h-screen flex-col md:flex-row">
-        {/* Phone: top bar */}
-        <div className="sticky top-0 z-30 flex items-center gap-2.5 border-b border-line bg-navy px-4 py-2.5 md:hidden">
-          <Pin size={20} />
-          <span className="flex-1 font-display text-[15px] font-semibold text-ink">{title}</span>
-          <button onClick={() => setPalette(true)} aria-label="Chercher ou agir" className="btn min-h-11 min-w-11 p-0"><Search /></button>
+    <div className={`shell ${rail ? "rail" : ""}`}>
+      <a href="#main" className="btn btn-primary sr-only z-50 focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Aller au contenu</a>
+      <aside className="side" aria-label="Menu">
+        <div className={`flex items-center gap-2.5 ${rail ? "flex-col" : "pl-2"}`}>
+          <Logo /><span className="label disp flex-1 font-semibold">Paname Spot</span>
+          <IconButton icon="panel" label={rail ? "Déplier le menu (B)" : "Replier le menu (B)"} aria-expanded={!rail} data-tip-side={rail ? "right" : undefined}
+            className="btn-quiet" onClick={() => setChoice(rail ? "off" : "on")} />
         </div>
-
-        {/* Desktop: sidebar */}
-        <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col gap-5 border-r border-line bg-navy px-3.5 py-5 md:flex">
-          <span className="flex items-center gap-2.5 px-2 font-display text-[15px] font-semibold text-ink">
-            <Pin /> Paname Spot <span className="font-sans text-xs font-normal text-muted">régie</span>
-          </span>
-          <button onClick={() => setPalette(true)} className="btn justify-start text-muted">
-            <Search /><span className="flex-1 text-left">Chercher ou agir</span><kbd>⌘K</kbd>
+        {NAV_GROUPS.map((g) => <NavGroup key={g.label} group={g} rail={rail} pathname={pathname} badges={badges} />)}
+        <div className="mt-auto flex flex-col gap-1">
+          {!rail && badges.lastCheck && <p className="px-2.5 text-[13px] text-muted">Dernier contrôle à {badges.lastCheck}</p>}
+          <button type="button" className="nav-item" aria-label={rail ? "Raccourcis" : undefined} data-tip={rail ? "Raccourcis (?)" : undefined} data-tip-side="right" onClick={() => setLayer("keys")}>
+            <Icon name="key" /><span className="label flex-1">Raccourcis</span>{!rail && <kbd>?</kbd>}
           </button>
-          <nav aria-label="Navigation principale" className="flex flex-col gap-0.5">
-            {NAV.map((n) => {
-              const on = isActive(pathname, n.href);
-              return (
-                <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
-                  className={`flex min-h-10 items-center gap-2.5 rounded-[7px] px-2.5 ${on ? "bg-[#10294A] text-ink" : "text-[#9FB0C6] hover:text-ink"}`}>
-                  <Icon d={n.icon} />
-                  <span className="flex-1 whitespace-nowrap">{n.label}</span>
-                  {dot(n.href) && <span className="h-[7px] w-[7px] rounded-full bg-red"><span className="sr-only">une alerte en cours</span></span>}
-                  <span className="text-xs text-muted">{count(n.href)}</span>
-                  <kbd>G {n.key.toUpperCase()}</kbd>
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="mt-auto flex flex-col gap-1.5 border-t border-line px-2.5 pt-3 text-xs text-muted">
-            <span>Contrôles toutes les 15 min</span>
-            <span>Résumé Telegram chaque jour à 09:00</span>
-            <button onClick={() => void logout()} className="self-start py-1.5 text-[#B7C3D3] hover:text-ink">Se déconnecter</button>
-          </div>
-        </aside>
+          <button type="button" className="nav-item" aria-label={rail ? "Se déconnecter" : undefined} data-tip={rail ? "Se déconnecter" : undefined} data-tip-side="right" onClick={() => void logout()}>
+            <Icon name="exit" /><span className="label flex-1">Se déconnecter</span>
+          </button>
+        </div>
+      </aside>
 
-        <main className="min-w-0 flex-1 px-4 pb-28 pt-5 md:px-[clamp(16px,3vw,40px)] md:pb-12 md:pt-7">{children}</main>
-
-        {/* Phone: bottom tab bar */}
-        <nav aria-label="Navigation mobile" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-navy px-1 pb-[calc(6px+env(safe-area-inset-bottom))] pt-1.5 md:hidden">
-          {NAV.map((n) => {
-            const on = isActive(pathname, n.href);
-            return (
-              <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
-                className={`relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${on ? "text-ink" : "text-[#9FB0C6]"}`}>
-                <Icon d={n.icon} size={20} />
-                {n.short}
-                {(dot(n.href) || count(n.href)) && <span aria-hidden="true" className={`absolute left-1/2 top-1.5 ml-2 h-[7px] w-[7px] rounded-full ${dot(n.href) ? "bg-red" : "bg-blue"}`} />}
-              </Link>
-            );
-          })}
-        </nav>
+      <div>
+        <header className="sticky top-0 z-20 flex min-h-14 items-center gap-2 border-b border-line bg-bg px-4 md:px-6">
+          <span className="md:hidden"><Logo size={24} /></span>
+          <p className="flex flex-1 items-center gap-2 truncate">
+            <span className="hidden text-muted md:inline">{group?.label}</span><span className="hidden text-muted md:inline" aria-hidden="true">/</span>
+            <strong className="truncate font-semibold">{page?.label ?? "Paname Spot"}</strong>
+          </p>
+          <button type="button" className="btn hidden min-w-[210px] font-normal text-muted md:inline-flex" onClick={() => setLayer("palette")}>
+            <Icon name="search" /><span className="flex-1">Chercher ou agir</span><kbd>⌘K</kbd>
+          </button>
+          <IconButton icon="search" label="Chercher ou agir" className="md:hidden" onClick={() => setLayer("palette")} />
+          <IconButton icon="refresh" label="Relancer les contrôles" className="btn-quiet" busy={checking} disabled={checking} onClick={() => void runChecks()} />
+        </header>
+        <main id="main" className="mx-auto max-w-[1240px] px-4 pb-28 pt-6 md:px-6 md:pb-14 md:pt-8">{children}</main>
       </div>
-      {palette && <CommandPalette onClose={() => setPalette(false)} />}
-    </ToastProvider>
+
+      <nav aria-label="Navigation mobile" className="bottom">
+        {MAIN.map((href) => {
+          const n = NAV.find((x) => x.href === href)!;
+          return (
+            <Link key={href} href={href} aria-current={isActive(pathname, href) ? "page" : undefined}>
+              <Icon name={n.icon} />{n.short}<Badge href={href} {...badges} />
+            </Link>
+          );
+        })}
+        <button type="button" aria-haspopup="dialog" aria-current={others.some((n) => isActive(pathname, n.href)) ? "page" : undefined} onClick={() => setLayer("more")}>
+          <Icon name="more" />Plus
+        </button>
+      </nav>
+
+      {layer === "palette" && <CommandPalette onClose={close} />}
+      {layer === "more" && (
+        <Dialog title="Plus" onClose={close}>
+          {others.map((n) => <Link key={n.href} href={n.href} className="menu-item" onClick={close}><Icon name={n.icon} />{n.label}</Link>)}
+          <button type="button" className="menu-item" onClick={() => void logout()}><Icon name="exit" />Se déconnecter</button>
+        </Dialog>
+      )}
+      {layer === "keys" && (
+        <Dialog title="Raccourcis" onClose={close}>
+          <ul>{SHORTCUTS.map(([what, keys]) => <li key={what} className="flex min-h-9 items-center justify-between gap-3">{what}<kbd className="always">{keys}</kbd></li>)}</ul>
+        </Dialog>
+      )}
+      <Tooltip />
+    </div>
   );
 }
+
+export const AdminShell = (props: Badges & { children: React.ReactNode }) => <ToastProvider><Shell {...props} /></ToastProvider>;

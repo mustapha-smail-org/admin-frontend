@@ -1,161 +1,144 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useToast } from "@/components/Toast";
+import { EventPhoto } from "@/components/EventPhoto";
+import { Icon } from "@/components/Icon";
+import { Empty, IconButton, LevelMark, Section } from "@/components/ui";
+import { useEventActions } from "@/components/useEventActions";
 import { categoryOf, problemReasons, type CatalogDetail } from "@/lib/catalog-types";
-import { DONE, eventAction, pinUntil, type EventAction } from "@/lib/event-action";
+import { pinUntil } from "@/lib/event-action";
+import { addDays, paris } from "@/lib/range";
+import { pinnedNow, rank } from "./labels";
 
+export type Form = "hide" | "pin" | undefined;
 const tz = { timeZone: "Europe/Paris" } as const;
 const dateFmt = new Intl.DateTimeFormat("fr-FR", { ...tz, dateStyle: "medium", timeStyle: "short" });
 const dayFmt = new Intl.DateTimeFormat("fr-FR", { ...tz, day: "numeric", month: "long" });
 const fmt = (d: string | null) => (d ? dateFmt.format(new Date(d)) : "–");
-const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 const score = (n: number | null) => (n == null ? "–" : n.toFixed(2).replace(".", ","));
-const isHttp = (u: string | null): u is string => !!u && /^https?:\/\//.test(u);
-const ACTION: Record<string, string> = {
-  set_event_hidden: "visibilité", set_event_pin: "épingle", request_reenrich: "ré-enrichissement",
-};
+const isHttp = (u?: string | null): u is string => !!u && /^https?:\/\//.test(u);
+const ACTION: Record<string, string> = { set_event_hidden: "visibilité", set_event_pin: "épingle", request_reenrich: "relecture Gemini" };
+const REASONS = ["Annulé", "Doublon", "Inapproprié", "Autre"];
 
-function Tags({ items }: { items: string[] | null }) {
-  if (!items?.length) return <span className="text-muted">–</span>;
-  return <span className="flex flex-wrap gap-1">{items.map((t) => <span key={t} className="rounded-full border border-line-strong px-2 py-0.5 text-xs text-[#C9D2DE]">{t.toLowerCase().replace(/_/g, " ")}</span>)}</span>;
+function HideForm({ busy, onCancel, onHide }: { busy: boolean; onCancel: () => void; onHide: (note: string) => void }) {
+  const [reason, setReason] = useState("");
+  const [other, setOther] = useState("");
+  const note = reason === "Autre" ? other.trim() : reason;
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (note) onHide(note); }}>
+      <h3>Pourquoi le masquer ?</h3>
+      <div className="flex flex-wrap gap-2">{REASONS.map((r) => <button key={r} type="button" className="btn" aria-pressed={reason === r} onClick={() => setReason(r)}>{r}</button>)}</div>
+      {reason === "Autre" && <label className="lbl">Votre raison, gardée au journal<input className="fld" maxLength={500} value={other} onChange={(e) => setOther(e.target.value)} /></label>}
+      <div className="stretch flex gap-2"><button type="button" className="btn" onClick={onCancel}>Annuler</button><button type="submit" className="btn btn-primary" disabled={busy || !note}>Masquer du site</button></div>
+    </form>
+  );
 }
 
-export function Inspector({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
-  const toast = useToast();
-  const [d, setD] = useState<CatalogDetail>();
-  const [err, setErr] = useState(false);
-  const [form, setForm] = useState<"hide" | "pin">();
-  const [note, setNote] = useState("");
-  const [day, setDay] = useState(() => isoDay(new Date(Date.now() + 7 * 86_400_000)));
-  const [busy, setBusy] = useState(false);
-  const [version, setVersion] = useState(0);
-  const noteRef = useRef<HTMLInputElement>(null);
-  // Opening the hide form moves focus to its reason field.
-  useEffect(() => { if (form === "hide") noteRef.current?.focus(); }, [form]);
-  const [range] = useState(() => ({ min: isoDay(new Date()), max: isoDay(new Date(Date.now() + 89 * 86_400_000)) }));
+function PinForm({ busy, noImage, onCancel, onPin }: { busy: boolean; noImage: boolean; onCancel: () => void; onPin: (until: string) => void }) {
+  const { date: today, weekday } = paris();
+  const [day, setDay] = useState(addDays(today, 7));
+  const until = pinUntil(day);
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (until) onPin(until); }}>
+      <h3>Épingler jusqu’à quand ?</h3>
+      <div className="flex flex-wrap gap-2">
+        {([["Dimanche", (7 - weekday) % 7], ["7 jours", 7], ["30 jours", 30]] as const).map(([text, n]) => <button key={text} type="button" className="btn" aria-pressed={day === addDays(today, n)} onClick={() => setDay(addDays(today, n))}>{text}</button>)}
+      </div>
+      <label className="lbl">Dernier jour, 90 jours au plus<input type="date" className="fld" value={day} min={today} max={addDays(today, 89)} aria-invalid={!until} onChange={(e) => setDay(e.target.value)} /></label>
+      {!until && <p role="alert" className="text-[13px] text-crit">Choisissez une date dans les 90 prochains jours.</p>}
+      {noImage && <LevelMark level="warn">Sans image, il ne pourra pas être à l’affiche.</LevelMark>}
+      <div className="stretch flex gap-2"><button type="button" className="btn" onClick={onCancel}>Annuler</button><button type="submit" className="btn btn-primary" disabled={busy || !until}>Épingler</button></div>
+    </form>
+  );
+}
 
+function Gemini({ d }: { d: CatalogDetail }) {
+  if (!d.enriched_at) return <p className="text-[13px] text-muted">Pas encore lu. Il passera au prochain tour de Gemini.</p>;
+  const tags = [...new Set([...(d.norm_categories ?? []).map((c) => categoryOf([c]).label), ...[d.mood_affinities, d.social_contexts, d.semantic_tags].flatMap((l) => l ?? []).map((t) => t.toLowerCase().replace(/_/g, " "))])];
+  return (
+    <>
+      <ul className="flex flex-wrap gap-1.5">{tags.map((t) => <li key={t} className="tag">{t}</li>)}</ul>
+      <p className="text-[13px] text-muted">{rank(d.rank_score)}, qualité {score(d.quality_score)}, unicité {score(d.uniqueness_score)}. Lu le {fmt(d.enriched_at)} par {d.enrichment_model ?? "un modèle inconnu"}.</p>
+    </>
+  );
+}
+
+export function Inspector({ id, initialForm, version, onClose, onChanged }: { id: string; initialForm?: Form; version: number; onClose: () => void; onChanged: () => void }) {
+  const [d, setD] = useState<CatalogDetail | "error">();
+  const [form, setForm] = useState<Form>(initialForm);
+  const { busy, run } = useEventActions(onChanged);
+  const panel = useRef<HTMLElement>(null);
+  const [retry, setRetry] = useState(0);
+
+  // Full screen on small windows: focus follows, so the keyboard and screen readers land in it.
+  useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     let live = true;
     fetch(`/api/catalog/event?id=${encodeURIComponent(id)}`)
       .then((r) => (r.ok ? (r.json() as Promise<CatalogDetail>) : Promise.reject(new Error())))
-      .then((x) => live && setD(x))
-      .catch(() => live && setErr(true));
+      .then((x) => live && setD(x)).catch(() => live && setD("error"));
     return () => { live = false; };
-  }, [id, version]);
-
+  }, [id, version, retry]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) { if (form) setForm(undefined); else onClose(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, form]);
 
-  async function run(action: EventAction, extra?: { note?: string; until?: string }) {
-    setBusy(true);
-    const ok = await eventAction(id, action, extra);
-    setBusy(false);
-    toast(ok ? DONE[action] : "Échec : rien n'a changé, réessayez");
-    if (!ok) return;
-    setForm(undefined); setNote("");
-    setVersion((v) => v + 1);
-    onChanged();
-  }
-
-  const pinned = d?.pinned_until && new Date(d.pinned_until) > new Date();
-  const until = pinUntil(day);
-  const cat = categoryOf(d?.norm_categories);
-
+  const event = d === "error" ? undefined : d;
   return (
-    <aside aria-label="Détail de l'événement" className="fixed inset-0 z-30 overflow-y-auto bg-surface p-4 pb-28 md:sticky md:inset-auto md:top-6 md:z-auto md:max-h-[calc(100vh-48px)] md:w-[380px] md:shrink-0 md:rounded-xl md:border md:border-line md:bg-card md:p-5 md:pb-5">
-      <button onClick={onClose} className="btn mb-4 min-h-11 md:min-h-9">Fermer <kbd className="hidden md:inline">Échap</kbd></button>
-      {err && <p role="alert" className="text-alert">Chargement impossible. Fermez et rouvrez l&apos;événement.</p>}
-      {!d && !err && <p className="text-muted">Chargement…</p>}
-      {d && (
-        <div className="flex flex-col gap-5">
-          <div className="flex h-28 items-end rounded-lg p-3" style={{ background: `linear-gradient(160deg, ${cat.color}, #06162B)` }}>
-            <span className="text-xs text-[#C9D2DE]">{cat.label}{d.has_image ? "" : " · sans image"}</span>
+    <aside ref={panel} tabIndex={-1} aria-label="Fiche de l’événement" className="detail flex flex-col gap-4 outline-none">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className="btn btn-quiet" onClick={onClose}><Icon name="back" />Fermer</button>
+        {event && (
+          <div className="flex gap-2">
+            {isHttp(event.public_url) && <a className="btn btn-icon" href={event.public_url} target="_blank" rel="noopener noreferrer" aria-label="Voir sur le site" data-tip="Voir sur le site"><Icon name="out" /></a>}
+            <IconButton icon="spark" label="Relancer la lecture par Gemini" disabled={busy} onClick={() => void run(id, "reenrich")} />
           </div>
+        )}
+      </div>
+      {!d && <div role="status" aria-label="Chargement" className="flex flex-col gap-3"><div className="skeleton h-48" /><div className="skeleton h-7 w-4/5" /><div className="skeleton h-24" /></div>}
+      {d === "error" && <Empty icon="crit" title="Fiche illisible" text="La base de données n’a pas répondu, ou l’événement n’existe plus."><button type="button" className="btn" onClick={() => { setD(undefined); setRetry((n) => n + 1); }}>Réessayer</button></Empty>}
+      {event && (
+        <>
+          <div className="photo aspect-video flex-none"><EventPhoto src={event.image_url} /></div>
           <div>
-            <h2 className="m-0 text-xl font-semibold leading-tight">{d.title}</h2>
-            <p className="mt-1 text-sm text-muted">{d.venue_name ?? "Lieu inconnu"}, {fmt(d.start_date)}</p>
+            <h2 className="text-xl leading-tight tracking-tight">{event.title}</h2>
+            <p className="text-muted">{event.venue_name ?? "Lieu inconnu"}{event.zipcode && `, ${event.zipcode}`}<br />{fmt(event.start_date)}</p>
+            {event.image_credit && <p className="text-[13px] text-muted">Photo : {event.image_credit}</p>}
           </div>
+          {problemReasons(event).length > 0 && <div className="flex flex-col gap-1">{problemReasons(event).map((p) => <LevelMark key={p.text} level={p.bad ? "crit" : "warn"}>{p.text}</LevelMark>)}</div>}
 
-          {problemReasons(d).length > 0 && (
-            <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm">
-              {problemReasons(d).map((p) => <li key={p.text} className={p.bad ? "text-alert" : "text-amber"}>{p.text}</li>)}
-            </ul>
+          {form === "hide" && <HideForm busy={busy} onCancel={() => setForm(undefined)} onHide={(note) => void run(id, "hide", { note }, ["unhide"]).then((ok) => ok && setForm(undefined))} />}
+          {form === "pin" && <PinForm busy={busy} noImage={!event.has_image} onCancel={() => setForm(undefined)} onPin={(until) => void run(id, "pin", { until }, ["unpin"]).then((ok) => ok && setForm(undefined))} />}
+          {!form && (
+            <div className="stretch flex flex-wrap gap-2">
+              {event.hidden
+                ? <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(id, "unhide", undefined, ["hide", { note: event.override_note || "Remasqué" }])}><Icon name="eye" />Remettre en ligne</button>
+                : <button type="button" className="btn" onClick={() => setForm("hide")}><Icon name="eyeoff" />Masquer</button>}
+              {pinnedNow(event)
+                ? <button type="button" className="btn" disabled={busy} onClick={() => void run(id, "unpin", undefined, ["pin", { until: event.pinned_until! }])}><Icon name="pin" />Désépingler ({dayFmt.format(new Date(event.pinned_until!))})</button>
+                : <button type="button" className="btn" onClick={() => setForm("pin")}><Icon name="pin" />Épingler</button>}
+            </div>
           )}
 
-          <div className="flex flex-wrap gap-1.5">
-            {d.hidden
-              ? <button disabled={busy} onClick={() => void run("unhide")} className="btn">Remettre en ligne</button>
-              : <button disabled={busy} onClick={() => setForm(form === "hide" ? undefined : "hide")} aria-expanded={form === "hide"} className="btn btn-danger">Masquer</button>}
-            {pinned
-              ? <button disabled={busy} onClick={() => void run("unpin")} className="btn">Désépingler (jusqu&apos;au {dayFmt.format(new Date(d.pinned_until!))})</button>
-              : <button disabled={busy} onClick={() => setForm(form === "pin" ? undefined : "pin")} aria-expanded={form === "pin"} className="btn">Épingler</button>}
-            <button disabled={busy} onClick={() => void run("reenrich")} className="btn">Ré-enrichir</button>
-          </div>
-
-          {form === "hide" && (
-            <form onSubmit={(e) => { e.preventDefault(); if (note.trim()) void run("hide", { note: note.trim() }); }} className="flex flex-col gap-2 rounded-lg border border-line-strong p-3">
-              <label htmlFor="hide-note" className="text-sm">Pourquoi le masquer ? <span className="text-muted">(gardé au journal)</span></label>
-              <input id="hide-note" ref={noteRef} required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Annulé par l'organisateur" className="fld" />
-              <button type="submit" disabled={busy || !note.trim()} className="btn btn-primary self-start">Masquer du site</button>
-            </form>
-          )}
-          {form === "pin" && (
-            <form onSubmit={(e) => { e.preventDefault(); if (until) void run("pin", { until }); }} className="flex flex-col gap-2 rounded-lg border border-line-strong p-3">
-              <label htmlFor="pin-day" className="text-sm">Épinglé en tête jusqu&apos;au</label>
-              <input id="pin-day" type="date" value={day} min={range.min} max={range.max}
-                onChange={(e) => setDay(e.target.value)} className="fld" aria-describedby="pin-hint" />
-              <p id="pin-hint" className={`m-0 text-xs ${until ? "text-muted" : "text-alert"}`}>{until ? "90 jours au plus." : "Choisissez une date dans les 90 prochains jours."}</p>
-              {!d.has_image && <p className="m-0 text-xs text-amber">Sans image, il ne pourra pas être l&apos;événement à la une de l&apos;accueil.</p>}
-              <button type="submit" disabled={busy || !until} className="btn btn-primary self-start">Épingler</button>
-            </form>
-          )}
-
-          <section aria-labelledby="ai-h">
-            <h3 id="ai-h" className="h2 mb-2">Lecture de Gemini</h3>
-            <dl className="m-0 grid grid-cols-[110px_1fr] gap-x-3 gap-y-2 text-sm">
-              <dt className="text-muted">Catégories</dt><dd className="m-0"><Tags items={d.norm_categories} /></dd>
-              <dt className="text-muted">Ambiances</dt><dd className="m-0"><Tags items={d.mood_affinities} /></dd>
-              <dt className="text-muted">Pour qui</dt><dd className="m-0"><Tags items={d.social_contexts} /></dd>
-              <dt className="text-muted">Mots-clés</dt><dd className="m-0"><Tags items={d.semantic_tags} /></dd>
-              <dt className="text-muted">Notes</dt>
-              <dd className="m-0">rang {score(d.rank_score)}, qualité {score(d.quality_score)}, unicité {score(d.uniqueness_score)}</dd>
-              <dt className="text-muted">Passage</dt>
-              <dd className="m-0 text-[#C9D2DE]">{d.enriched_at ? `${fmt(d.enriched_at)}, ${d.enrichment_model ?? "modèle inconnu"}` : "jamais"}{d.enrichment_failures ? `, ${d.enrichment_failures} échec(s)` : ""}</dd>
-            </dl>
-          </section>
-
-          <p className="m-0 flex flex-wrap gap-4 text-sm">
-            {d.public_url && <a href={d.public_url} target="_blank" rel="noopener noreferrer" className="text-[#8FB8F5]">Voir sur le site</a>}
-            {isHttp(d.source_url) && <a href={d.source_url} target="_blank" rel="noopener noreferrer" className="text-[#8FB8F5]">Voir sur paris.fr</a>}
-          </p>
-
-          <details className="text-sm">
-            <summary className="cursor-pointer py-1 text-[#C9D2DE]">Données source</summary>
-            <dl className="mt-2 grid grid-cols-[130px_1fr] gap-x-3 gap-y-1">
-              {([["Identifiant", d.id], ["Début", fmt(d.start_date)], ["Fin", fmt(d.end_date)], ["Code postal", d.zipcode ?? "–"],
-                ["Arrondissement", d.arrondissement ?? "–"], ["Mis à jour", fmt(d.source_updated_at)], ["Énergie", d.energy_level ?? "–"],
-                ["Environnement", d.environment_fallback ?? "–"], ["Version", d.enrichment_version ?? "–"]] as const).map(([k, v]) => (
-                <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="m-0 break-all">{String(v)}</dd></div>
+          <Section id="ev-gemini" level="h3" title="Lecture de Gemini"><Gemini d={event} /></Section>
+          <Section id="ev-source" level="h3" title="Données source">
+            <dl className="grid grid-cols-[130px_1fr] gap-x-3 gap-y-1 text-[13px]">
+              {([["Identifiant", event.id], ["Début", fmt(event.start_date)], ["Fin", fmt(event.end_date)], ["Arrondissement", event.arrondissement ?? "–"],
+                ["Mis à jour", fmt(event.source_updated_at)], ["Énergie", event.energy_level ?? "–"], ["Environnement", event.environment_fallback ?? "–"]] as const).map(([k, v]) => (
+                <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="break-words">{String(v)}</dd></div>
               ))}
             </dl>
-          </details>
-
-          <section aria-labelledby="hist-h">
-            <h3 id="hist-h" className="h2 mb-2">Historique</h3>
-            {d.history.length === 0 ? <p className="m-0 text-sm text-muted">Aucune modification.</p> : (
-              <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
-                {d.history.map((h) => (
-                  <li key={h.id} className="text-[#C9D2DE]"><span className="text-muted">{fmt(h.at)}</span> {h.actor}, {ACTION[h.action] ?? h.action}
-                    {typeof h.details.note === "string" && h.details.note ? ` : ${h.details.note}` : ""}</li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
+            {isHttp(event.source_url) && <a className="text-[13px] text-sky hover:underline" href={event.source_url} target="_blank" rel="noopener noreferrer">Voir sur paris.fr</a>}
+          </Section>
+          <Section id="ev-history" level="h3" title="Historique">
+            {!event.history.length && <p className="text-[13px] text-muted">Aucune modification.</p>}
+            <ul className="flex flex-col gap-1.5 text-[13px]">
+              {event.history.map((h) => <li key={h.id}><span className="text-muted">{fmt(h.at)}</span> {h.actor}, {ACTION[h.action] ?? h.action}{typeof h.details.note === "string" && h.details.note ? ` : ${h.details.note}` : ""}</li>)}
+            </ul>
+          </Section>
+        </>
       )}
     </aside>
   );

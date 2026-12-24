@@ -7,9 +7,10 @@ const auth = vi.fn(async () => true);
 vi.mock("@/lib/guard", () => ({ isAuthenticated: () => auth() }));
 
 const { validateConfig } = await import("@/lib/settings-validate");
-const { saveConfig, listConfig, muteAlert, listJournal } = await import("@/lib/settings-db");
+const { saveConfig, listConfig, muteAlert, listJournal, loadAdminSettings, saveAdminDoc, isDocName } = await import("@/lib/settings-db");
 const { POST: testAlert } = await import("@/app/api/settings/test-alert/route");
-const { CHECKS } = await import("@/lib/checks");
+const { CHECK_DEFS: CHECKS, DEFAULT_CHECKS } = await import("@/lib/check-defs");
+const { DEFAULT_NOTIF } = await import("@/lib/admin-settings");
 const { notify } = await import("@/lib/telegram");
 
 beforeEach(() => {
@@ -49,13 +50,36 @@ describe("settings", () => {
     expect(query).toHaveBeenCalledTimes(4); // lookup only, no write
   });
 
-  it("testAlertCallsNotify", async () => {
-    expect((await testAlert()).status).toBe(200);
-    expect(notify).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(notify).mock.calls[0][0]).toContain("test");
+  it("jsonRowsCannotBeWrittenAsRawSettings", async () => {
+    query.mockResolvedValueOnce({ rows: [{ type: "STRING" }] });
+    await expect(saveConfig("admin.checks", "junk")).rejects.toThrow(/invalid/);
+    expect(query).toHaveBeenCalledTimes(1);
+    await listConfig();
+    expect(query.mock.calls[1][0]).toContain("not like 'admin.%'");
+  });
+
+  it("adminSettingsLoadWithDefaultsAndSaveValidated", async () => {
+    expect(await loadAdminSettings()).toEqual({ checks: DEFAULT_CHECKS, notif: DEFAULT_NOTIF, saved: false });
+    query.mockResolvedValueOnce({ rows: [{ key: "admin.checks", value: '{"confirm":3}' }, { key: "admin.notifications", value: "{}" }] });
+    expect(await loadAdminSettings()).toMatchObject({ checks: { confirm: 3 }, saved: true });
+    query.mockClear();
+    await expect(saveAdminDoc("checks", { confirm: 3 })).rejects.toThrow(/invalid/);
+    expect(query).not.toHaveBeenCalled();
+    await saveAdminDoc("notifications", { ...DEFAULT_NOTIF, extra: 1 });
+    expect(query.mock.calls[0][1]).toEqual(["admin.notifications", JSON.stringify(DEFAULT_NOTIF), "mustapha"]);
+    expect([isDocName("checks"), isDocName("toString"), isDocName(1)]).toEqual([true, false, false]);
+  });
+
+  it("testAlertGoesToTheMainOrANewChat", async () => {
+    const req = (body?: unknown) => new Request("http://x", { method: "POST", body: JSON.stringify(body) });
+    expect((await testAlert(req({}))).status).toBe(200);
+    expect(vi.mocked(notify).mock.calls[0]).toEqual([expect.stringContaining("test"), ""]);
+    await testAlert(req({ chat: "-1001234567" }));
+    expect(vi.mocked(notify).mock.calls[1][1]).toBe("-1001234567");
+    expect((await testAlert(req({ chat: "@someone" }))).status).toBe(400);
     auth.mockResolvedValue(false);
-    expect((await testAlert()).status).toBe(401);
-    expect(notify).toHaveBeenCalledTimes(1);
+    expect((await testAlert(req({}))).status).toBe(401);
+    expect(notify).toHaveBeenCalledTimes(2);
   });
 
   it("rejectsBadMutesAndCursorsWithoutQuery", async () => {
@@ -63,7 +87,7 @@ describe("settings", () => {
     await expect(muteAlert("daily-digest", 1)).rejects.toThrow(/invalid/);
     await expect(muteAlert("foo", 24)).rejects.toThrow(/invalid/);
     await expect(muteAlert(real, 5)).rejects.toThrow(/invalid/);
-    await expect(listJournal(undefined, undefined, "garbage")).rejects.toThrow(/cursor/);
+    await expect(listJournal(undefined, "garbage")).rejects.toThrow(/cursor/);
     expect(query).not.toHaveBeenCalled();
   });
 

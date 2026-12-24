@@ -1,17 +1,11 @@
+import type { Reading } from "@/lib/check-defs";
 import { catalogHealth } from "@/lib/ops";
-import { pct, type Check } from ".";
+import { percent, type Check } from "./shared";
 
 export const dataQualityCheck: Check = {
   key: "dataQuality",
-  label: "Qualité des données",
-  rule: "aucun horaire inversé, moins de 5 % d’événements sans coordonnées",
-  async run() {
+  async run(): Promise<Reading> {
     const h = await catalogHealth();
-    const noCoords = h.live_events ? h.live_no_coords / h.live_events : 0;
-    return {
-      status: h.inverted_display_times === 0 && noCoords < 0.05 ? "green" : "red",
-      value: `${h.inverted_display_times + h.live_no_coords} problèmes`,
-      detail: `${h.inverted_display_times} horaires inversés · ${pct(noCoords)} sans coordonnées`,
-    };
+    return { values: { inverted: h.inverted_display_times, noCoords: percent(h.live_no_coords, h.live_events) }, detail: `${h.live_no_image} sans image` };
   },
 };
