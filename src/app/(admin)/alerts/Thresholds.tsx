@@ -74,6 +74,15 @@ function Editor({ def, settings, reading, past, mutedUntil, onSaved, save }: {
 
   return (
     <div className="flex flex-col gap-4 px-4 pb-5 pt-1">
+      {!!reading?.facts?.length && (
+        <section className="panel flex flex-col gap-3">
+          <div><h3>Ce qui s’est passé</h3><p className="text-[13px] text-muted">{reading.detail}</p></div>
+          <dl className="flex flex-col gap-2">
+            {reading.facts.map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-x-6"><dt className="text-muted">{label}</dt><dd>{value}</dd></div>)}
+          </dl>
+          {def.help && <p className="text-[13px] text-muted">{def.help}</p>}
+        </section>
+      )}
       {def.metrics.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
           <div role="group" aria-label="Sensibilité" className="segmented">{PRESETS.map((p) => <button key={p} type="button" aria-pressed={p === preset} onClick={() => use(p)}>{p}</button>)}</div>
@@ -106,8 +115,10 @@ export function Thresholds({ doc, save, readings, past, mutedUntil, open: asked 
     <div className="flex flex-col gap-4">
       <div className="panel flex flex-wrap items-center justify-between gap-3">
         <div className="flex-[1_1_240px]"><strong className="font-medium">Attendre une confirmation</strong><p className="text-[13px] text-muted">Un contrôle raté une seule fois ne vous dérange pas. Ils passent toutes les 15 min.</p></div>
-        <Select hideLabel label="Confirmation" value={doc.confirm} onChange={(confirm) => void save({ ...doc, confirm }, "Confirmation enregistrée")}
-          options={[[1, "Dès le premier échec"], [2, "2 échecs de suite"], [3, "3 échecs de suite"]] as const} />
+        <div className="flex-[1_1_200px]">
+          <Select hideLabel label="Confirmation" value={doc.confirm} onChange={(confirm) => void save({ ...doc, confirm }, "Confirmation enregistrée")}
+            options={[[1, "Dès le premier échec"], [2, "2 échecs de suite"], [3, "3 échecs de suite"]] as const} />
+        </div>
       </div>
       <ul className="list">
         {CHECK_DEFS.map((def) => {

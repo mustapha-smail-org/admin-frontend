@@ -30,7 +30,7 @@ const many = (n: number, one: string, more = `${one}s`) => `${nf.format(n)} ${n 
 
 type Todo = { key: string; level: "crit" | "warn"; title: string; text: string; href: string; action: string; check?: boolean };
 const GO: Record<string, string> = {
-  "/connections": "Voir la connexion", "/alerts?check=server": "Régler l’alerte", "/catalog": "Voir le catalogue", "/catalog?tab=problems": "Corriger les fiches",
+  "/connections": "Voir la connexion", "/alerts?check=server": "Régler l’alerte", "/alerts?check=publicApi": "Voir les erreurs", "/catalog": "Voir le catalogue", "/catalog?tab=problems": "Corriger les fiches",
   "/catalog?tab=unenriched": "Voir les non enrichis", "/settings": "Changer le budget",
 };
 function todoOf(r: Judged): Todo {
